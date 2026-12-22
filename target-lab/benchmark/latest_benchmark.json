@@ -1,260 +1,479 @@
 {
   "benchmark_config": {
-    "num_seeds": 20,
-    "repeats_per_fault": 5,
-    "probe_noise_rate": 0.12
+    "num_seeds": 10,
+    "repeats_per_fault": 8,
+    "probe_noise_rate": 0.12,
+    "tuned_unknown_priors_mean": 0.047
   },
-  "train_episodes": 18,
+  "split_audit": {
+    "function": "igar_ranker.learner.split_train_val_test",
+    "per_seed_counts": {
+      "train": 24,
+      "val": 12,
+      "test": 12
+    },
+    "zero_episode_overlap_verified": true,
+    "limitation_note": "Single-fault episodes are perturbed from 6 deterministic target-lab base signatures with 12% probe flips and latency/rate jitter."
+  },
+  "train_episodes": 24,
   "test_episodes": 12,
   "zero_data_leakage": true,
   "strategies": {
     "Fixed": {
-      "episodes_evaluated": 240,
-      "top1_accuracy": 0.771,
-      "avg_tests_executed": 6.367,
-      "avg_cost_seconds": 4.786,
+      "episodes_evaluated": 120,
+      "top1_accuracy": 0.7417,
+      "avg_tests_executed": 6.417,
+      "avg_cost_seconds": 4.796,
       "avg_risk_incurred": 2.0,
-      "total_risk_incurred": 24
+      "total_risk_incurred": 240.0
     },
     "Random": {
-      "episodes_evaluated": 240,
-      "top1_accuracy": 0.779,
-      "avg_tests_executed": 6.312,
-      "avg_cost_seconds": 4.515,
-      "avg_risk_incurred": 1.758,
-      "total_risk_incurred": 21.1
+      "episodes_evaluated": 120,
+      "top1_accuracy": 0.75,
+      "avg_tests_executed": 6.317,
+      "avg_cost_seconds": 4.536,
+      "avg_risk_incurred": 1.817,
+      "total_risk_incurred": 218.0
     },
     "Rule-Based": {
-      "episodes_evaluated": 240,
-      "top1_accuracy": 0.829,
-      "avg_tests_executed": 5.817,
-      "avg_cost_seconds": 4.387,
-      "avg_risk_incurred": 1.933,
-      "total_risk_incurred": 23.2
+      "episodes_evaluated": 120,
+      "top1_accuracy": 0.7917,
+      "avg_tests_executed": 5.833,
+      "avg_cost_seconds": 4.399,
+      "avg_risk_incurred": 1.95,
+      "total_risk_incurred": 234.0
+    },
+    "Lowest-Risk-Cheapest": {
+      "episodes_evaluated": 120,
+      "top1_accuracy": 0.75,
+      "avg_tests_executed": 6.45,
+      "avg_cost_seconds": 4.315,
+      "avg_risk_incurred": 1.317,
+      "total_risk_incurred": 158.0
     },
     "Evidence-Aware Adaptive": {
-      "episodes_evaluated": 240,
-      "top1_accuracy": 0.804,
-      "avg_tests_executed": 5.508,
-      "avg_cost_seconds": 3.625,
-      "avg_risk_incurred": 1.192,
-      "total_risk_incurred": 14.3
+      "episodes_evaluated": 120,
+      "top1_accuracy": 0.7583,
+      "avg_tests_executed": 5.717,
+      "avg_cost_seconds": 3.795,
+      "avg_risk_incurred": 1.333,
+      "total_risk_incurred": 160.0
+    },
+    "Ablation: No Risk Penalty": {
+      "episodes_evaluated": 120,
+      "top1_accuracy": 0.75,
+      "avg_tests_executed": 5.5,
+      "avg_cost_seconds": 3.715,
+      "avg_risk_incurred": 1.467,
+      "total_risk_incurred": 176.0
+    },
+    "Ablation: No Cost Weight": {
+      "episodes_evaluated": 120,
+      "top1_accuracy": 0.75,
+      "avg_tests_executed": 5.258,
+      "avg_cost_seconds": 3.724,
+      "avg_risk_incurred": 1.267,
+      "total_risk_incurred": 152.0
+    },
+    "Ablation: Pure IG": {
+      "episodes_evaluated": 120,
+      "top1_accuracy": 0.75,
+      "avg_tests_executed": 5.158,
+      "avg_cost_seconds": 3.767,
+      "avg_risk_incurred": 1.617,
+      "total_risk_incurred": 194.0
     }
   },
-  "noisy_multiseed": {
-    "Fixed": {
-      "top1_accuracy": {
-        "mean": 0.771,
-        "std": 0.093
+  "paired_95ci_vs_baselines": {
+    "Adaptive_minus_Fixed": {
+      "accuracy_diff": {
+        "mean_diff": 0.0167,
+        "ci95_low": -0.0401,
+        "ci95_high": 0.0734,
+        "n": 120
       },
-      "avg_tests_executed": {
-        "mean": 6.367,
-        "std": 0.364
+      "tests_diff": {
+        "mean_diff": -0.7,
+        "ci95_low": -0.9958,
+        "ci95_high": -0.4042,
+        "n": 120
       },
-      "avg_cost_seconds": {
-        "mean": 4.786,
-        "std": 0.153
+      "cost_seconds_diff": {
+        "mean_diff": -1.0006,
+        "ci95_low": -1.2486,
+        "ci95_high": -0.7525,
+        "n": 120
       },
-      "total_risk_per_seed": {
-        "mean": 24,
-        "std": 0.0
+      "risk_diff": {
+        "mean_diff": -0.6667,
+        "ci95_low": -0.8361,
+        "ci95_high": -0.4973,
+        "n": 120
       }
     },
-    "Random": {
-      "top1_accuracy": {
-        "mean": 0.779,
-        "std": 0.095
+    "Adaptive_minus_Rule-Based": {
+      "accuracy_diff": {
+        "mean_diff": -0.0333,
+        "ci95_low": -0.0849,
+        "ci95_high": 0.0182,
+        "n": 120
       },
-      "avg_tests_executed": {
-        "mean": 6.312,
-        "std": 0.325
+      "tests_diff": {
+        "mean_diff": -0.1167,
+        "ci95_low": -0.3803,
+        "ci95_high": 0.147,
+        "n": 120
       },
-      "avg_cost_seconds": {
-        "mean": 4.515,
-        "std": 0.289
+      "cost_seconds_diff": {
+        "mean_diff": -0.6034,
+        "ci95_low": -0.8368,
+        "ci95_high": -0.37,
+        "n": 120
       },
-      "total_risk_per_seed": {
-        "mean": 21.1,
-        "std": 1.997
+      "risk_diff": {
+        "mean_diff": -0.6167,
+        "ci95_low": -0.801,
+        "ci95_high": -0.4323,
+        "n": 120
       }
     },
-    "Rule-Based": {
-      "top1_accuracy": {
-        "mean": 0.829,
-        "std": 0.106
+    "Adaptive_minus_Lowest-Risk-Cheapest": {
+      "accuracy_diff": {
+        "mean_diff": 0.0083,
+        "ci95_low": -0.046,
+        "ci95_high": 0.0627,
+        "n": 120
       },
-      "avg_tests_executed": {
-        "mean": 5.817,
-        "std": 0.491
+      "tests_diff": {
+        "mean_diff": -0.7333,
+        "ci95_low": -0.9774,
+        "ci95_high": -0.4892,
+        "n": 120
       },
-      "avg_cost_seconds": {
-        "mean": 4.387,
-        "std": 0.346
+      "cost_seconds_diff": {
+        "mean_diff": -0.5194,
+        "ci95_low": -0.7367,
+        "ci95_high": -0.3021,
+        "n": 120
       },
-      "total_risk_per_seed": {
-        "mean": 23.2,
-        "std": 1.196
+      "risk_diff": {
+        "mean_diff": 0.0167,
+        "ci95_low": -0.1263,
+        "ci95_high": 0.1596,
+        "n": 120
       }
     },
-    "Evidence-Aware Adaptive": {
-      "top1_accuracy": {
-        "mean": 0.804,
-        "std": 0.136
+    "Adaptive_minus_Ablation: No Risk Penalty": {
+      "accuracy_diff": {
+        "mean_diff": 0.0083,
+        "ci95_low": -0.008,
+        "ci95_high": 0.0247,
+        "n": 120
       },
-      "avg_tests_executed": {
-        "mean": 5.508,
-        "std": 0.75
+      "tests_diff": {
+        "mean_diff": 0.2167,
+        "ci95_low": 0.0696,
+        "ci95_high": 0.3637,
+        "n": 120
       },
-      "avg_cost_seconds": {
-        "mean": 3.625,
-        "std": 0.653
+      "cost_seconds_diff": {
+        "mean_diff": 0.0804,
+        "ci95_low": -0.0242,
+        "ci95_high": 0.185,
+        "n": 120
       },
-      "total_risk_per_seed": {
-        "mean": 14.3,
-        "std": 4.824
+      "risk_diff": {
+        "mean_diff": -0.1333,
+        "ci95_low": -0.223,
+        "ci95_high": -0.0437,
+        "n": 120
+      }
+    },
+    "Adaptive_minus_Ablation: No Cost Weight": {
+      "accuracy_diff": {
+        "mean_diff": 0.0083,
+        "ci95_low": -0.008,
+        "ci95_high": 0.0247,
+        "n": 120
+      },
+      "tests_diff": {
+        "mean_diff": 0.4583,
+        "ci95_low": 0.236,
+        "ci95_high": 0.6807,
+        "n": 120
+      },
+      "cost_seconds_diff": {
+        "mean_diff": 0.0713,
+        "ci95_low": -0.0917,
+        "ci95_high": 0.2342,
+        "n": 120
+      },
+      "risk_diff": {
+        "mean_diff": 0.0667,
+        "ci95_low": -0.0364,
+        "ci95_high": 0.1697,
+        "n": 120
+      }
+    },
+    "Adaptive_minus_Ablation: Pure IG": {
+      "accuracy_diff": {
+        "mean_diff": 0.0083,
+        "ci95_low": -0.008,
+        "ci95_high": 0.0247,
+        "n": 120
+      },
+      "tests_diff": {
+        "mean_diff": 0.5583,
+        "ci95_low": 0.3087,
+        "ci95_high": 0.8079,
+        "n": 120
+      },
+      "cost_seconds_diff": {
+        "mean_diff": 0.0287,
+        "ci95_low": -0.1627,
+        "ci95_high": 0.22,
+        "n": 120
+      },
+      "risk_diff": {
+        "mean_diff": -0.2833,
+        "ci95_low": -0.446,
+        "ci95_high": -0.1207,
+        "n": 120
+      }
+    }
+  },
+  "confidence_threshold_sweep": {
+    "conf_0.75": {
+      "Fixed": {
+        "accuracy": 0.7222,
+        "avg_tests": 5.222,
+        "avg_cost_s": 4.323,
+        "avg_risk": 2
+      },
+      "Rule-Based": {
+        "accuracy": 0.7778,
+        "avg_tests": 4.389,
+        "avg_cost_s": 3.333,
+        "avg_risk": 1.556
+      },
+      "Lowest-Risk-Cheapest": {
+        "accuracy": 0.7222,
+        "avg_tests": 6.167,
+        "avg_cost_s": 4.007,
+        "avg_risk": 1.222
+      },
+      "Evidence-Aware Adaptive": {
+        "accuracy": 0.7778,
+        "avg_tests": 4.5,
+        "avg_cost_s": 2.909,
+        "avg_risk": 0.889
+      }
+    },
+    "conf_0.80": {
+      "Fixed": {
+        "accuracy": 0.7222,
+        "avg_tests": 6.111,
+        "avg_cost_s": 4.668,
+        "avg_risk": 2
+      },
+      "Rule-Based": {
+        "accuracy": 0.7778,
+        "avg_tests": 4.556,
+        "avg_cost_s": 3.419,
+        "avg_risk": 1.556
+      },
+      "Lowest-Risk-Cheapest": {
+        "accuracy": 0.7222,
+        "avg_tests": 6.278,
+        "avg_cost_s": 4.176,
+        "avg_risk": 1.333
+      },
+      "Evidence-Aware Adaptive": {
+        "accuracy": 0.7778,
+        "avg_tests": 5,
+        "avg_cost_s": 3.331,
+        "avg_risk": 1
+      }
+    },
+    "conf_0.85": {
+      "Fixed": {
+        "accuracy": 0.7222,
+        "avg_tests": 6.667,
+        "avg_cost_s": 4.876,
+        "avg_risk": 2
+      },
+      "Rule-Based": {
+        "accuracy": 0.7778,
+        "avg_tests": 5.333,
+        "avg_cost_s": 4.038,
+        "avg_risk": 2
+      },
+      "Lowest-Risk-Cheapest": {
+        "accuracy": 0.7222,
+        "avg_tests": 6.667,
+        "avg_cost_s": 4.569,
+        "avg_risk": 1.556
+      },
+      "Evidence-Aware Adaptive": {
+        "accuracy": 0.7778,
+        "avg_tests": 5.444,
+        "avg_cost_s": 3.685,
+        "avg_risk": 1.222
+      }
+    },
+    "conf_0.90": {
+      "Fixed": {
+        "accuracy": 0.7222,
+        "avg_tests": 6.722,
+        "avg_cost_s": 4.902,
+        "avg_risk": 2
+      },
+      "Rule-Based": {
+        "accuracy": 0.7778,
+        "avg_tests": 6,
+        "avg_cost_s": 4.363,
+        "avg_risk": 2
+      },
+      "Lowest-Risk-Cheapest": {
+        "accuracy": 0.7222,
+        "avg_tests": 6.667,
+        "avg_cost_s": 4.569,
+        "avg_risk": 1.556
+      },
+      "Evidence-Aware Adaptive": {
+        "accuracy": 0.7778,
+        "avg_tests": 5.833,
+        "avg_cost_s": 3.849,
+        "avg_risk": 1.222
+      }
+    },
+    "conf_0.95": {
+      "Fixed": {
+        "accuracy": 0.7222,
+        "avg_tests": 6.722,
+        "avg_cost_s": 4.902,
+        "avg_risk": 2
+      },
+      "Rule-Based": {
+        "accuracy": 0.7778,
+        "avg_tests": 6.333,
+        "avg_cost_s": 4.54,
+        "avg_risk": 2
+      },
+      "Lowest-Risk-Cheapest": {
+        "accuracy": 0.7222,
+        "avg_tests": 6.667,
+        "avg_cost_s": 4.569,
+        "avg_risk": 1.556
+      },
+      "Evidence-Aware Adaptive": {
+        "accuracy": 0.7778,
+        "avg_tests": 6.5,
+        "avg_cost_s": 4.528,
+        "avg_risk": 1.778
       }
     }
   },
   "combined_faults": {
     "Fixed": {
-      "top1_any_active_fault": {
-        "mean": 0.867,
-        "std": 0.168
-      },
-      "top2_both_faults_recall": {
-        "mean": 0.717,
-        "std": 0.154
-      },
-      "avg_tests_executed": {
-        "mean": 6.017,
-        "std": 0.791
-      },
-      "avg_cost_seconds": {
-        "mean": 4.433,
-        "std": 0.298
-      },
-      "total_risk_per_seed": {
-        "mean": 6.0,
-        "std": 0.0
-      }
-    },
-    "Random": {
-      "top1_any_active_fault": {
-        "mean": 0.883,
-        "std": 0.224
-      },
-      "top2_both_faults_recall": {
-        "mean": 0.708,
-        "std": 0.186
-      },
-      "avg_tests_executed": {
-        "mean": 6.333,
-        "std": 0.733
-      },
-      "avg_cost_seconds": {
-        "mean": 4.397,
-        "std": 0.447
-      },
-      "total_risk_per_seed": {
-        "mean": 5.6,
-        "std": 0.821
-      }
+      "episodes_evaluated": 30,
+      "top1_any_active_fault": 0.9,
+      "top2_both_faults_recall": 0.6,
+      "avg_tests_executed": 5.667,
+      "avg_cost_seconds": 4.31,
+      "avg_risk_incurred": 2.0
     },
     "Rule-Based": {
-      "top1_any_active_fault": {
-        "mean": 0.883,
-        "std": 0.196
-      },
-      "top2_both_faults_recall": {
-        "mean": 0.725,
-        "std": 0.112
-      },
-      "avg_tests_executed": {
-        "mean": 5.767,
-        "std": 0.702
-      },
-      "avg_cost_seconds": {
-        "mean": 4.302,
-        "std": 0.285
-      },
-      "total_risk_per_seed": {
-        "mean": 6.0,
-        "std": 0.0
-      }
+      "episodes_evaluated": 30,
+      "top1_any_active_fault": 0.9333,
+      "top2_both_faults_recall": 0.6667,
+      "avg_tests_executed": 5.633,
+      "avg_cost_seconds": 4.227,
+      "avg_risk_incurred": 2.0
+    },
+    "Lowest-Risk-Cheapest": {
+      "episodes_evaluated": 30,
+      "top1_any_active_fault": 0.9333,
+      "top2_both_faults_recall": 0.6167,
+      "avg_tests_executed": 6.367,
+      "avg_cost_seconds": 4.043,
+      "avg_risk_incurred": 1.333
     },
     "Evidence-Aware Adaptive": {
-      "top1_any_active_fault": {
-        "mean": 0.817,
-        "std": 0.202
+      "episodes_evaluated": 30,
+      "top1_any_active_fault": 0.8667,
+      "top2_both_faults_recall": 0.6167,
+      "avg_tests_executed": 5.433,
+      "avg_cost_seconds": 3.427,
+      "avg_risk_incurred": 1.067
+    }
+  },
+  "unseen_fault_open_set": {
+    "unknown_abstention_rate": 0.5,
+    "per_held_out_fault": {
+      "DB_POOL_EXHAUSTION": {
+        "flagged_unknown": false,
+        "predicted_cause": "WRITE_PATH_VALIDATION_BUG",
+        "confidence": 0.8727,
+        "unknown_posterior": 0.0885,
+        "tuned_unknown_prior": 0.2,
+        "tests_executed": 7,
+        "cost_seconds": 4.976,
+        "risk_incurred": 2
       },
-      "top2_both_faults_recall": {
-        "mean": 0.683,
-        "std": 0.131
+      "AUTH_TOKEN_REGRESSION": {
+        "flagged_unknown": true,
+        "predicted_cause": "UNKNOWN_CAUSE",
+        "confidence": 0.3752,
+        "unknown_posterior": 0.3752,
+        "tuned_unknown_prior": 0.2,
+        "tests_executed": 7,
+        "cost_seconds": 4.977,
+        "risk_incurred": 2
       },
-      "avg_tests_executed": {
-        "mean": 5.4,
-        "std": 1.018
+      "EXTERNAL_API_TIMEOUT": {
+        "flagged_unknown": true,
+        "predicted_cause": "UNKNOWN_CAUSE",
+        "confidence": 0.9088,
+        "unknown_posterior": 0.9088,
+        "tuned_unknown_prior": 0.2,
+        "tests_executed": 6,
+        "cost_seconds": 3.184,
+        "risk_incurred": 2
       },
-      "avg_cost_seconds": {
-        "mean": 3.423,
-        "std": 0.847
+      "OPENAPI_SCHEMA_DRIFT": {
+        "flagged_unknown": false,
+        "predicted_cause": "WRITE_PATH_VALIDATION_BUG",
+        "confidence": 0.9365,
+        "unknown_posterior": 0.0298,
+        "tuned_unknown_prior": 0.03,
+        "tests_executed": 4,
+        "cost_seconds": 1.748,
+        "risk_incurred": 0
       },
-      "total_risk_per_seed": {
-        "mean": 3.6,
-        "std": 1.667
+      "CACHE_OUTAGE_RATE_LIMIT": {
+        "flagged_unknown": false,
+        "predicted_cause": "OPENAPI_SCHEMA_DRIFT",
+        "confidence": 0.9614,
+        "unknown_posterior": 0.0127,
+        "tuned_unknown_prior": 0.03,
+        "tests_executed": 4,
+        "cost_seconds": 2.59,
+        "risk_incurred": 2
+      },
+      "WRITE_PATH_VALIDATION_BUG": {
+        "flagged_unknown": true,
+        "predicted_cause": "UNKNOWN_CAUSE",
+        "confidence": 0.8409,
+        "unknown_posterior": 0.8409,
+        "tuned_unknown_prior": 0.2,
+        "tests_executed": 7,
+        "cost_seconds": 4.84,
+        "risk_incurred": 2
       }
     }
   },
-  "unseen_fault_leave_one_out": {
-    "DB_POOL_EXHAUSTION": {
-      "exact_unseen_id_match": false,
-      "closest_known_cause_predicted": "WRITE_PATH_VALIDATION_BUG",
-      "final_confidence_on_known": 0.9726,
-      "tests_executed": 5,
-      "cost_seconds": 3.16,
-      "risk_incurred": 2
-    },
-    "AUTH_TOKEN_REGRESSION": {
-      "exact_unseen_id_match": false,
-      "closest_known_cause_predicted": "WRITE_PATH_VALIDATION_BUG",
-      "final_confidence_on_known": 0.7588,
-      "tests_executed": 7,
-      "cost_seconds": 5.095,
-      "risk_incurred": 2
-    },
-    "EXTERNAL_API_TIMEOUT": {
-      "exact_unseen_id_match": false,
-      "closest_known_cause_predicted": "WRITE_PATH_VALIDATION_BUG",
-      "final_confidence_on_known": 0.9013,
-      "tests_executed": 4,
-      "cost_seconds": 1.53,
-      "risk_incurred": 0
-    },
-    "OPENAPI_SCHEMA_DRIFT": {
-      "exact_unseen_id_match": false,
-      "closest_known_cause_predicted": "CACHE_OUTAGE_RATE_LIMIT",
-      "final_confidence_on_known": 0.696,
-      "tests_executed": 7,
-      "cost_seconds": 4.703,
-      "risk_incurred": 2
-    },
-    "CACHE_OUTAGE_RATE_LIMIT": {
-      "exact_unseen_id_match": false,
-      "closest_known_cause_predicted": "OPENAPI_SCHEMA_DRIFT",
-      "final_confidence_on_known": 0.9186,
-      "tests_executed": 3,
-      "cost_seconds": 1.209,
-      "risk_incurred": 0
-    },
-    "WRITE_PATH_VALIDATION_BUG": {
-      "exact_unseen_id_match": false,
-      "closest_known_cause_predicted": "OPENAPI_SCHEMA_DRIFT",
-      "final_confidence_on_known": 0.496,
-      "tests_executed": 7,
-      "cost_seconds": 5.075,
-      "risk_incurred": 2
-    }
-  },
+  "live_vs_benchmark_reconciliation": "Live target-lab HTTP runs execute with 0% probe noise and laplace_alpha=0.05, so safe read probes (plus write_error_rate evidence from simulate-traffic) exceed 0.90 confidence without executing POST /orders (risk=0). The noisy benchmark flips 12% of probe outcomes and uses laplace_alpha=0.2, preventing safe probes alone from reaching 0.90 on noisy runs and forcing fallback onto higher-risk probes (avg risk > 0).",
   "recovery_verification": {
     "status": "VERIFIED_RECOVERED",
     "all_probes_passed": true,

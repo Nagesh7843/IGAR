@@ -58,6 +58,25 @@ def split_episodes(
     return train, test
 
 
+def split_train_val_test(
+    episodes: Sequence[IncidentEpisode],
+    train_ratio: float = 0.5,
+    val_ratio: float = 0.25,
+    seed: int = 42,
+) -> tuple[list[IncidentEpisode], list[IncidentEpisode], list[IncidentEpisode]]:
+    """Stratified 3-way train / validation / test split with zero episode overlap."""
+    train, rest = split_episodes(episodes, train_ratio=train_ratio, seed=seed)
+    rest_val_frac = min(0.8, max(0.2, val_ratio / max(1e-6, 1.0 - train_ratio)))
+    val, test = split_episodes(rest, train_ratio=rest_val_frac, seed=seed + 10000)
+
+    train_ids = {e.episode_id for e in train}
+    val_ids = {e.episode_id for e in val}
+    test_ids = {e.episode_id for e in test}
+    if not (train_ids.isdisjoint(val_ids) and train_ids.isdisjoint(test_ids) and val_ids.isdisjoint(test_ids)):
+        raise RuntimeError("Data leakage detected in train/val/test split")
+    return train, val, test
+
+
 class LikelihoodLearner:
     """Estimates and incrementally updates P(r | c) from verified incidents."""
 

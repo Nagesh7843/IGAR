@@ -56,6 +56,21 @@ class EvidenceInvestigator:
 
         reports: list[HypothesisReport] = []
         for cid in sorted_ids:
+            if cid == "UNKNOWN_CAUSE":
+                reports.append(
+                    HypothesisReport(
+                        cause_id="UNKNOWN_CAUSE",
+                        cause_name="Unrecognized / Novel Root Cause",
+                        component="unknown",
+                        posterior_probability=round(float(posteriors[cid]), 4),
+                        supporting_evidence=(
+                            "Observed probe outcomes conflict with all known fault signatures.",
+                            "Consider inspecting recent deployments, logs, and dependencies manually.",
+                        ),
+                        recommended_action="Triage manually and confirm the true root cause to teach the offline learner.",
+                    )
+                )
+                continue
             cause = cause_map.get(cid)
             if cause is None:
                 continue

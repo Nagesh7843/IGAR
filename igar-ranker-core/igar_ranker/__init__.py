@@ -1,7 +1,12 @@
 """IGAR Adaptive Ranker Core & Pure-CPU Offline Self-Learner."""
 
 from .investigator import EvidenceInvestigator, RecoveryVerdict, verify_recovery
-from .learner import LikelihoodLearner, OnlineTelemetryClassifier, split_episodes
+from .learner import (
+    LikelihoodLearner,
+    OnlineTelemetryClassifier,
+    split_episodes,
+    split_train_val_test,
+)
 from .math_core import (
     adaptive_score,
     expected_information_gain,
@@ -20,8 +25,10 @@ from .models import (
     TestExecutionRecord,
 )
 from .strategies import (
+    UNKNOWN_CAUSE_ID,
     AdaptiveStrategy,
     FixedStrategy,
+    LowestRiskCheapestStrategy,
     RandomStrategy,
     RuleBasedStrategy,
     run_strategy,
@@ -35,6 +42,7 @@ __all__ = [
     "FixedStrategy",
     "IncidentEpisode",
     "LikelihoodLearner",
+    "LowestRiskCheapestStrategy",
     "OnlineTelemetryClassifier",
     "RandomStrategy",
     "RankedTest",
@@ -43,6 +51,7 @@ __all__ = [
     "RuleBasedStrategy",
     "StrategyRunResult",
     "TestExecutionRecord",
+    "UNKNOWN_CAUSE_ID",
     "adaptive_score",
     "expected_information_gain",
     "posterior_update",
@@ -51,5 +60,6 @@ __all__ = [
     "run_strategy",
     "shannon_entropy",
     "split_episodes",
+    "split_train_val_test",
     "verify_recovery",
 ]

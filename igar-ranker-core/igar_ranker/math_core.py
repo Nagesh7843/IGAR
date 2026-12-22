@@ -84,9 +84,13 @@ def adaptive_score(
     cost_seconds: float,
     risk: int,
     risk_penalty_lambda: float = 1.0,
+    use_cost: bool = True,
+    use_risk: bool = True,
 ) -> float:
-    """Compute Score(T) = IG(T) / (Cost(T) + lambda * Risk(T))."""
-    denom = float(cost_seconds) + float(risk_penalty_lambda) * float(risk)
+    """Compute Score(T) = IG(T) / (effective_cost + lambda * effective_risk)."""
+    eff_cost = float(cost_seconds) if use_cost else 1.0
+    eff_risk = float(risk) if use_risk else 0.0
+    denom = eff_cost + float(risk_penalty_lambda) * eff_risk
     if denom <= 0.0:
         raise ValueError(f"Denominator Cost + lambda*Risk must be > 0, got {denom}")
     return float(ig_bits) / denom
@@ -146,13 +150,22 @@ def rank_tests(
     tests: Sequence[DiagnosticTest],
     likelihood_table: Mapping[str, Mapping[str, Mapping[str, float]]],
     risk_penalty_lambda: float = 1.0,
+    use_cost: bool = True,
+    use_risk: bool = True,
 ) -> list[RankedTest]:
     """Rank candidate diagnostic tests by descending Score(T)."""
     ranked: list[RankedTest] = []
     for test in tests:
         test_likelihoods = likelihood_table.get(test.id, {})
         ig_bits, outcome_probs = expected_information_gain(priors, test_likelihoods)
-        score = adaptive_score(ig_bits, test.cost, test.risk, risk_penalty_lambda)
+        score = adaptive_score(
+            ig_bits,
+            test.cost,
+            test.risk,
+            risk_penalty_lambda,
+            use_cost=use_cost,
+            use_risk=use_risk,
+        )
         ranked.append(
             RankedTest(
                 test=test,

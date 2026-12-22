@@ -6,12 +6,14 @@ import math
 import pytest
 
 from igar_ranker import (
+    UNKNOWN_CAUSE_ID,
     AdaptiveStrategy,
     DiagnosticTest,
     EvidenceBundle,
     FixedStrategy,
     IncidentEpisode,
     LikelihoodLearner,
+    LowestRiskCheapestStrategy,
     OnlineTelemetryClassifier,
     RandomStrategy,
     RootCause,
@@ -23,6 +25,7 @@ from igar_ranker import (
     run_strategy,
     shannon_entropy,
     split_episodes,
+    split_train_val_test,
     verify_recovery,
 )
 
@@ -258,3 +261,70 @@ def test_recovery_verifier() -> None:
         post_fix_schema_drift=0,
     )
     assert bad.status == "RECOVERY_FAILED"
+
+
+def test_unknown_cause_and_dumb_baseline_and_ablations() -> None:
+    """Verify UNKNOWN_CAUSE prevents 97% false confidence on unseen faults, plus dumb baseline & ablations."""
+    known_causes = [
+        RootCause("C_CACHE", "Cache Outage", "redis"),
+        RootCause("C_EXT", "External Timeout", "partner_api"),
+    ]
+    tests = [
+        DiagnosticTest("t_cache", "Cache Probe", "GET", "/health/cache", "redis", cost=0.3, risk=0),
+        DiagnosticTest("t_ext", "External Probe", "GET", "/health/external", "partner_api", cost=0.5, risk=0),
+        DiagnosticTest("t_db", "DB Probe", "GET", "/health/db", "postgres", cost=1.5, risk=0),
+        DiagnosticTest("t_write", "Write Probe", "POST", "/orders", "write_pipeline", cost=1.0, risk=2),
+    ]
+    # Train on ONLY Cache and External causes (DB never seen!)
+    train_eps = [
+        IncidentEpisode(
+            f"c_{i}",
+            "C_CACHE",
+            EvidenceBundle(f"c_{i}"),
+            {"t_cache": "FAIL", "t_ext": "PASS", "t_db": "PASS", "t_write": "PASS"},
+        )
+        for i in range(4)
+    ] + [
+        IncidentEpisode(
+            f"e_{i}",
+            "C_EXT",
+            EvidenceBundle(f"e_{i}"),
+            {"t_cache": "PASS", "t_ext": "TIMEOUT", "t_db": "PASS", "t_write": "PASS"},
+        )
+        for i in range(4)
+    ]
+    learner = LikelihoodLearner([c.id for c in known_causes], [t.id for t in tests], laplace_alpha=0.1).fit(train_eps)
+    table = learner.likelihood_table()
+
+    # Unseen DB fault fails ONLY t_db (conflicts with both C_CACHE and C_EXT)
+    unseen_ep = IncidentEpisode(
+        "unseen_db",
+        "UNSEEN_DB",
+        EvidenceBundle("unseen_db"),
+        {"t_cache": "PASS", "t_ext": "PASS", "t_db": "FAIL", "t_write": "PASS"},
+    )
+    res_open = run_strategy(
+        AdaptiveStrategy(),
+        unseen_ep,
+        known_causes,
+        tests,
+        table,
+        confidence_threshold=0.90,
+        unknown_prior=0.15,
+    )
+    assert res_open.predicted_cause_id == UNKNOWN_CAUSE_ID
+
+    # Verify dumb baseline & ablation modes run cleanly
+    dumb = LowestRiskCheapestStrategy()
+    no_risk = AdaptiveStrategy(name="Adaptive-No-Risk", use_cost=True, use_risk=False)
+    no_cost = AdaptiveStrategy(name="Adaptive-No-Cost", use_cost=False, use_risk=True)
+    pure_ig = AdaptiveStrategy(name="Adaptive-Pure-IG", use_cost=False, use_risk=False)
+    for strat in (dumb, no_risk, no_cost, pure_ig):
+        r = run_strategy(strat, train_eps[0], known_causes, tests, table, unknown_prior=0.05)
+        assert r.tests_executed >= 1
+
+    tr, val, te = split_train_val_test(train_eps, train_ratio=0.5, val_ratio=0.25, seed=1)
+    s_tr = {e.episode_id for e in tr}
+    s_val = {e.episode_id for e in val}
+    s_te = {e.episode_id for e in te}
+    assert s_tr.isdisjoint(s_val) and s_tr.isdisjoint(s_te) and s_val.isdisjoint(s_te)

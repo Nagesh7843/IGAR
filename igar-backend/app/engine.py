@@ -622,6 +622,7 @@ def run_adaptive_diagnosis(
         use_evidence_priors=(strategy.name in ("Rule-Based", "Evidence-Aware Adaptive")),
         classifier_probs=clf_probs if strategy.name == "Evidence-Aware Adaptive" else None,
         executor=executor,  # type: ignore[arg-type]
+        unknown_prior=0.10,
     )
 
     run_id = f"run-{uuid.uuid4().hex[:8]}"

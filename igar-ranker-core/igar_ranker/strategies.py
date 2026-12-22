@@ -128,10 +128,37 @@ class RuleBasedStrategy:
         return chosen, ig, score
 
 
-class AdaptiveStrategy:
-    """IGAR Evidence-Aware Adaptive Selector: EIG / (Cost + lambda * Risk)."""
+class LowestRiskCheapestStrategy:
+    """Dumb baseline: picks lowest side-effect risk first, then shortest cost (zero IG)."""
 
-    name = "Evidence-Aware Adaptive"
+    name = "Lowest-Risk-Cheapest"
+
+    def select_next_test(
+        self,
+        remaining_tests: Sequence[DiagnosticTest],
+        current_posteriors: Mapping[str, float],
+        evidence: EvidenceBundle,
+        likelihood_table: Mapping[str, Mapping[str, Mapping[str, float]]],
+        risk_penalty_lambda: float,
+    ) -> tuple[DiagnosticTest, float, float]:
+        chosen = min(remaining_tests, key=lambda t: (t.risk, t.cost, t.id))
+        ig, _ = expected_information_gain(current_posteriors, likelihood_table.get(chosen.id, {}))
+        score = adaptive_score(ig, chosen.cost, chosen.risk, risk_penalty_lambda)
+        return chosen, ig, score
+
+
+class AdaptiveStrategy:
+    """IGAR Evidence-Aware Adaptive Selector (configurable for ablation studies)."""
+
+    def __init__(
+        self,
+        name: str = "Evidence-Aware Adaptive",
+        use_cost: bool = True,
+        use_risk: bool = True,
+    ) -> None:
+        self.name = name
+        self.use_cost = use_cost
+        self.use_risk = use_risk
 
     def select_next_test(
         self,
@@ -146,9 +173,34 @@ class AdaptiveStrategy:
             tests=remaining_tests,
             likelihood_table=likelihood_table,
             risk_penalty_lambda=risk_penalty_lambda,
+            use_cost=self.use_cost,
+            use_risk=self.use_risk,
         )
         top = ranked[0]
         return top.test, top.expected_ig_bits, top.score
+
+
+UNKNOWN_CAUSE_ID = "UNKNOWN_CAUSE"
+
+
+def _with_unknown_likelihoods(
+    likelihood_table: Mapping[str, Mapping[str, Mapping[str, float]]],
+    outcomes: Sequence[str] = ("PASS", "FAIL", "TIMEOUT"),
+) -> dict[str, dict[str, dict[str, float]]]:
+    """Attach a localized-fault likelihood profile for UNKNOWN_CAUSE.
+
+    A single unseen fault still leaves most unrelated probes passing (~0.72 PASS,
+    ~0.14 FAIL, ~0.14 TIMEOUT), preventing healthy PASSes on unrelated endpoints
+    from falsely eliminating UNKNOWN_CAUSE.
+    """
+    unknown_dist = {"PASS": 0.72, "FAIL": 0.14, "TIMEOUT": 0.14}
+    enriched: dict[str, dict[str, dict[str, float]]] = {}
+    for tid, cause_map in likelihood_table.items():
+        enriched[tid] = {cid: dict(dist) for cid, dist in cause_map.items()}
+        enriched[tid][UNKNOWN_CAUSE_ID] = {
+            r: unknown_dist.get(r, 1.0 / max(1, len(outcomes))) for r in outcomes
+        }
+    return enriched
 
 
 def run_strategy(
@@ -164,17 +216,34 @@ def run_strategy(
     use_evidence_priors: bool = True,
     classifier_probs: Mapping[str, float] | None = None,
     executor: TestExecutor | None = None,
+    unknown_prior: float = 0.0,
 ) -> StrategyRunResult:
-    """Run one diagnostic strategy with identical stopping criteria for fair comparison."""
+    """Run one diagnostic strategy with identical stopping criteria for fair comparison.
+
+    When unknown_prior > 0, includes UNKNOWN_CAUSE with a uniform likelihood
+    profile so out-of-distribution/unseen faults are flagged instead of receiving
+    inflated closed-world confidence.
+    """
     if use_evidence_priors:
-        posteriors = priors_from_evidence(
+        known_priors = priors_from_evidence(
             causes=causes,
             evidence=episode.evidence,
             classifier_probs=classifier_probs,
         )
     else:
         uniform = 1.0 / len(causes)
-        posteriors = {c.id: uniform for c in causes}
+        known_priors = {c.id: uniform for c in causes}
+
+    active_table: Mapping[str, Mapping[str, Mapping[str, float]]] = likelihood_table
+    tracked_cause_ids = [c.id for c in causes]
+    if unknown_prior > 0.0:
+        up = min(max(float(unknown_prior), 0.0), 0.5)
+        posteriors = {cid: p * (1.0 - up) for cid, p in known_priors.items()}
+        posteriors[UNKNOWN_CAUSE_ID] = up
+        tracked_cause_ids.append(UNKNOWN_CAUSE_ID)
+        active_table = _with_unknown_likelihoods(likelihood_table)
+    else:
+        posteriors = dict(known_priors)
 
     remaining = list(tests)
     total_cost = 0.0
@@ -205,7 +274,7 @@ def run_strategy(
             remaining_tests=affordable,
             current_posteriors=posteriors,
             evidence=episode.evidence,
-            likelihood_table=likelihood_table,
+            likelihood_table=active_table,
             risk_penalty_lambda=risk_penalty_lambda,
         )
         remaining.remove(chosen)
@@ -217,9 +286,9 @@ def run_strategy(
             outcome = episode.test_outcomes.get(chosen.id, "PASS")
             measured_cost = episode.test_costs.get(chosen.id, chosen.cost)
 
-        test_likelihoods = likelihood_table.get(chosen.id, {})
+        test_likelihoods = active_table.get(chosen.id, {})
         outcome_likelihoods = {
-            c.id: test_likelihoods.get(c.id, {}).get(outcome, 1e-6) for c in causes
+            cid: test_likelihoods.get(cid, {}).get(outcome, 1e-6) for cid in tracked_cause_ids
         }
         posteriors = normalize_distribution(posterior_update(posteriors, outcome_likelihoods))
 
@@ -249,6 +318,27 @@ def run_strategy(
         if cur_top_p >= confidence_threshold:
             stop_reason = "CONFIDENCE_THRESHOLD_REACHED"
             break
+
+    # Open-set contradiction check: if unknown_prior > 0 and an observed FAIL/TIMEOUT
+    # contradicts the top known cause (or no failing probe supports it while an
+    # unexplained failure occurred), abstain as UNKNOWN_CAUSE instead of false certainty.
+    if unknown_prior > 0.0 and cur_top_c != UNKNOWN_CAUSE_ID and trace:
+        unexplained_failures = sum(
+            1
+            for rec in trace
+            if rec.outcome != "PASS"
+            and active_table.get(rec.test_id, {}).get(cur_top_c, {}).get(rec.outcome, 0.0) < 0.25
+        )
+        supporting_failures = sum(
+            1
+            for rec in trace
+            if rec.outcome != "PASS"
+            and active_table.get(rec.test_id, {}).get(cur_top_c, {}).get(rec.outcome, 0.0) >= 0.45
+        )
+        if unexplained_failures > 0 and supporting_failures == 0:
+            cur_top_c = UNKNOWN_CAUSE_ID
+            cur_top_p = max(posteriors.get(UNKNOWN_CAUSE_ID, 0.0), 0.5)
+            stop_reason = "OPEN_SET_CONTRADICTION_ABSTAIN"
 
     return StrategyRunResult(
         strategy_name=strategy.name,

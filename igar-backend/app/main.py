@@ -538,7 +538,7 @@ def run_benchmark_endpoint(db: Session = Depends(get_db)) -> dict[str, Any]:
     from benchmark.run_benchmark import run_full_benchmark
 
     client = _get_target_client() if _custom_target_client is not None else None
-    report = run_full_benchmark(client=client, repeats_per_fault=3)
+    report = run_full_benchmark(client=client, repeats_per_fault=8, num_seeds=3)
     bench_id = f"bench-{uuid.uuid4().hex[:8]}"
     db.add(ExperimentBenchmark(id=bench_id, report_json=json.dumps(report)))
     db.commit()
