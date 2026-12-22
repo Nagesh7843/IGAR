@@ -1,0 +1,16 @@
+# Upstream downloaded repos & dependencies (managed separately)
+vendor/
+node_modules/
+dist/
+
+# Python artifacts & local runtime DBs
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+igar-backend/igar.db
+igar-backend/learned_state.json
+
+# OS / IDE
+.DS_Store
+Thumbs.db

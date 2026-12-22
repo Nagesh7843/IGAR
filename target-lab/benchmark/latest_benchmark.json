@@ -1,0 +1,48 @@
+{
+  "train_episodes": 12,
+  "test_episodes": 6,
+  "zero_data_leakage": true,
+  "strategies": {
+    "Fixed": {
+      "episodes_evaluated": 6,
+      "top1_accuracy": 1.0,
+      "avg_tests_executed": 3.833,
+      "avg_cost_seconds": 3.617,
+      "avg_risk_incurred": 2.0,
+      "total_risk_incurred": 12
+    },
+    "Random": {
+      "episodes_evaluated": 6,
+      "top1_accuracy": 1.0,
+      "avg_tests_executed": 3.0,
+      "avg_cost_seconds": 1.883,
+      "avg_risk_incurred": 1.0,
+      "total_risk_incurred": 6
+    },
+    "Rule-Based": {
+      "episodes_evaluated": 6,
+      "top1_accuracy": 1.0,
+      "avg_tests_executed": 2.167,
+      "avg_cost_seconds": 1.9,
+      "avg_risk_incurred": 0.667,
+      "total_risk_incurred": 4
+    },
+    "Evidence-Aware Adaptive": {
+      "episodes_evaluated": 6,
+      "top1_accuracy": 1.0,
+      "avg_tests_executed": 2.833,
+      "avg_cost_seconds": 1.233,
+      "avg_risk_incurred": 0.0,
+      "total_risk_incurred": 0
+    }
+  },
+  "recovery_verification": {
+    "status": "VERIFIED_RECOVERED",
+    "all_probes_passed": true,
+    "telemetry_healthy": true,
+    "reasons": [
+      "All 5 targeted verification probes passed.",
+      "Telemetry window healthy (error=0.0%, p95=45 ms, drift=0)."
+    ]
+  }
+}

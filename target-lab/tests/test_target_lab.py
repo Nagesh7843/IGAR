@@ -1,0 +1,47 @@
+"""Integration tests for the 6-fault Target Lab and 4-strategy benchmark."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+ROOT_DIR = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT_DIR / "target-lab"))
+
+from benchmark.run_benchmark import run_full_benchmark
+from gateway_app.main import app
+
+
+def test_five_http_methods_and_openapi_spec() -> None:
+    client = TestClient(app)
+    client.post("/_faults/reset")
+    headers = {"Authorization": "Bearer igar-valid-token"}
+
+    spec = client.get("/openapi.json")
+    assert spec.status_code == 200
+    assert spec.json()["openapi"].startswith("3.")
+
+    assert client.get("/orders", headers=headers).status_code == 200
+    created = client.post("/orders", headers=headers, json={"id": "ord-test", "sku": "api-pro", "quantity": 1})
+    assert created.status_code == 201
+    assert client.put("/orders/ord-test", headers=headers, json={"sku": "api-pro", "quantity": 2}).status_code == 200
+    assert client.patch("/orders/ord-test", headers=headers, json={"quantity": 3}).status_code == 200
+    assert client.delete("/orders/ord-test", headers=headers).status_code == 200
+
+
+def test_all_six_faults_and_benchmark() -> None:
+    client = TestClient(app)
+    report = run_full_benchmark(client=client, repeats_per_fault=3)
+
+    assert report["zero_data_leakage"] is True
+    assert report["recovery_verification"]["status"] == "VERIFIED_RECOVERED"
+
+    adaptive = report["strategies"]["Evidence-Aware Adaptive"]
+    fixed = report["strategies"]["Fixed"]
+
+    assert adaptive["top1_accuracy"] == 1.0
+    assert adaptive["avg_tests_executed"] <= fixed["avg_tests_executed"]
+    assert adaptive["avg_cost_seconds"] < fixed["avg_cost_seconds"]
+    assert adaptive["total_risk_incurred"] <= fixed["total_risk_incurred"]

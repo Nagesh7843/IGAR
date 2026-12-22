@@ -1,0 +1,45 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: igar
+      POSTGRES_PASSWORD: igar_password
+      POSTGRES_DB: igar_db
+    ports:
+      - "5432:5432"
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  partner-api:
+    build: ./target-lab/partner_app
+    ports:
+      - "8011:8011"
+
+  target-lab:
+    build: ./target-lab/gateway_app
+    environment:
+      PARTNER_URL: http://partner-api:8011
+      DATABASE_URL: postgresql://igar:igar_password@postgres:5432/igar_db
+      REDIS_URL: redis://redis:6379/0
+    ports:
+      - "8010:8010"
+    depends_on:
+      - postgres
+      - redis
+      - partner-api
+
+  igar-backend:
+    build:
+      context: .
+      dockerfile: igar-backend/Dockerfile
+    environment:
+      DATABASE_URL: postgresql://igar:igar_password@postgres:5432/igar_db
+      TARGET_BASE_URL: http://target-lab:8010
+    ports:
+      - "8000:8000"
+    depends_on:
+      - postgres
+      - target-lab
