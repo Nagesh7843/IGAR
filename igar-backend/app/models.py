@@ -21,6 +21,10 @@ class Project(Base):
     name: Mapped[str] = mapped_column(String(128))
     base_url: Mapped[str] = mapped_column(String(256))
     openapi_url: Mapped[str] = mapped_column(String(256), default="")
+    is_lab_project: Mapped[bool] = mapped_column(Boolean, default=False)
+    auth_type: Mapped[str] = mapped_column(String(32), default="none")  # none | bearer | api_key
+    auth_header_name: Mapped[str] = mapped_column(String(64), default="Authorization")
+    auth_token: Mapped[str] = mapped_column(String(256), default="")
     telemetry_watermark_id: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -37,6 +41,7 @@ class ApiRequestModel(Base):
     expected_status: Mapped[int] = mapped_column(Integer, default=200)
     sample_body_json: Mapped[str] = mapped_column(Text, default="")
     expected_fields_json: Mapped[str] = mapped_column(Text, default="[]")
+    response_schema_json: Mapped[str] = mapped_column(Text, default="{}")
 
 
 class TestCaseModel(Base):

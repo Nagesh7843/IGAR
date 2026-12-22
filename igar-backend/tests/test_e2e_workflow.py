@@ -94,6 +94,12 @@ def test_ssrf_and_api_key_guards(monkeypatch) -> None:
     )
     assert bad_meta.status_code == 400
 
+    bad_lan = igar_client.post(
+        "/api/openapi/import",
+        json={"spec": spec, "base_url": "http://10.0.0.5:8080"},
+    )
+    assert bad_lan.status_code == 400
+
     bad_ext = igar_client.post(
         "/api/openapi/import",
         json={"spec": spec, "base_url": "https://example.com"},

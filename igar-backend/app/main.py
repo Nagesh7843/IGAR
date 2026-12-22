@@ -46,6 +46,7 @@ from .models import (
     TelemetrySample,
     TestCaseModel,
 )
+from .openapi_utils import extract_operation_schemas
 
 TARGET_BASE_URL = os.getenv("TARGET_BASE_URL", "http://127.0.0.1:8010")
 LEARNED_STATE_PATH = Path(__file__).resolve().parents[1] / "learned_state.json"
@@ -103,6 +104,7 @@ def verify_api_key(x_igar_api_key: str | None = Header(default=None)) -> None:
 
 
 class TrafficSampleIn(BaseModel):
+    project_id: str = DEFAULT_PROJECT_ID
     method: str = "GET"
     path: str
     component: str = "gateway"
@@ -113,9 +115,23 @@ class TrafficSampleIn(BaseModel):
     source: str = "manual"
 
 
+class ProjectCreateIn(BaseModel):
+    id: str | None = None
+    name: str
+    base_url: str
+    auth_type: str = "none"  # none | bearer | api_key
+    auth_header_name: str = "Authorization"
+    auth_token: str = ""
+
+
 class OpenApiImportIn(BaseModel):
     spec: dict[str, Any]
+    project_id: str | None = None
+    project_name: str | None = None
     base_url: str | None = None
+    auth_type: str | None = None
+    auth_header_name: str | None = None
+    auth_token: str | None = None
 
 
 class TestLabelUpdateIn(BaseModel):
@@ -123,9 +139,11 @@ class TestLabelUpdateIn(BaseModel):
     risk: int | None = None
     target_component: str | None = None
     enabled: bool | None = None
+    sample_body_json: str | None = None
 
 
 class OpenIncidentIn(BaseModel):
+    project_id: str = DEFAULT_PROJECT_ID
     title: str | None = None
 
 
@@ -149,16 +167,74 @@ def health() -> dict[str, Any]:
     }
 
 
+@app.get("/api/projects")
+def list_projects(db: Session = Depends(get_db)) -> dict[str, Any]:
+    rows = db.query(Project).order_by(Project.created_at.asc()).all()
+    return {
+        "projects": [
+            {
+                "id": p.id,
+                "name": p.name,
+                "base_url": p.base_url,
+                "is_lab_project": p.is_lab_project,
+                "auth_type": p.auth_type,
+                "auth_header_name": p.auth_header_name,
+                "has_auth_token": bool(p.auth_token),
+            }
+            for p in rows
+        ]
+    }
+
+
+@app.post("/api/projects", dependencies=[Depends(verify_api_key)])
+def create_project(payload: ProjectCreateIn, db: Session = Depends(get_db)) -> dict[str, Any]:
+    try:
+        validated = validate_target_url(payload.base_url)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if payload.auth_type not in ("none", "bearer", "api_key"):
+        raise HTTPException(status_code=400, detail="auth_type must be none, bearer, or api_key")
+
+    pid = payload.id or f"proj-{uuid.uuid4().hex[:8]}"
+    if db.get(Project, pid) is not None:
+        raise HTTPException(status_code=409, detail=f"Project '{pid}' already exists")
+
+    proj = Project(
+        id=pid,
+        name=payload.name,
+        base_url=validated,
+        openapi_url=f"{validated}/openapi.json",
+        is_lab_project=False,
+        auth_type=payload.auth_type,
+        auth_header_name=payload.auth_header_name,
+        auth_token=payload.auth_token,
+    )
+    db.add(proj)
+    db.add(ServiceNode(id=f"{pid}_gateway", project_id=pid, label=payload.name, kind="service"))
+    db.commit()
+    return {
+        "id": proj.id,
+        "name": proj.name,
+        "base_url": proj.base_url,
+        "is_lab_project": proj.is_lab_project,
+        "auth_type": proj.auth_type,
+        "has_auth_token": bool(proj.auth_token),
+    }
+
+
 @app.get("/api/overview")
-def get_overview(db: Session = Depends(get_db)) -> dict[str, Any]:
-    project = db.get(Project, DEFAULT_PROJECT_ID)
-    summary = compute_telemetry_summary(db, DEFAULT_PROJECT_ID)
-    nodes = db.query(ServiceNode).filter_by(project_id=DEFAULT_PROJECT_ID).all()
-    edges = db.query(DependencyEdge).filter_by(project_id=DEFAULT_PROJECT_ID).all()
-    tests = db.query(TestCaseModel).filter_by(project_id=DEFAULT_PROJECT_ID).all()
+def get_overview(project_id: str = DEFAULT_PROJECT_ID, db: Session = Depends(get_db)) -> dict[str, Any]:
+    project = db.get(Project, project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail=f"Project '{project_id}' not found")
+    summary = compute_telemetry_summary(db, project_id)
+    nodes = db.query(ServiceNode).filter_by(project_id=project_id).all()
+    edges = db.query(DependencyEdge).filter_by(project_id=project_id).all()
+    tests = db.query(TestCaseModel).filter_by(project_id=project_id).all()
     incidents = (
         db.query(Incident)
-        .filter_by(project_id=DEFAULT_PROJECT_ID)
+        .filter_by(project_id=project_id)
         .order_by(Incident.created_at.desc())
         .limit(10)
         .all()
@@ -168,9 +244,12 @@ def get_overview(db: Session = Depends(get_db)) -> dict[str, Any]:
     )
     return {
         "project": {
-            "id": project.id if project else DEFAULT_PROJECT_ID,
-            "name": project.name if project else "IGAR Target",
-            "base_url": project.base_url if project else TARGET_BASE_URL,
+            "id": project.id,
+            "name": project.name,
+            "base_url": project.base_url,
+            "is_lab_project": project.is_lab_project,
+            "auth_type": project.auth_type,
+            "has_auth_token": bool(project.auth_token),
         },
         "telemetry": summary,
         "topology": {
@@ -217,25 +296,58 @@ def get_overview(db: Session = Depends(get_db)) -> dict[str, Any]:
 def import_openapi(payload: OpenApiImportIn, db: Session = Depends(get_db)) -> dict[str, Any]:
     spec = payload.spec
     paths = spec.get("paths", {})
+
+    validated_base: str | None = None
     if payload.base_url:
         try:
-            validated = validate_target_url(payload.base_url)
+            validated_base = validate_target_url(payload.base_url)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        project = db.get(Project, DEFAULT_PROJECT_ID)
-        if project:
-            project.base_url = validated
-            db.commit()
+
+    if payload.project_id:
+        target_pid = payload.project_id
+    elif payload.project_name or validated_base:
+        target_pid = f"proj-{uuid.uuid4().hex[:8]}"
+    else:
+        target_pid = DEFAULT_PROJECT_ID
+
+    project = db.get(Project, target_pid)
+    if project is None:
+        if not validated_base:
+            raise HTTPException(status_code=400, detail="base_url is required when creating a new project")
+        project = Project(
+            id=target_pid,
+            name=payload.project_name or spec.get("info", {}).get("title") or target_pid,
+            base_url=validated_base,
+            openapi_url=f"{validated_base}/openapi.json",
+            is_lab_project=False,
+            auth_type=payload.auth_type or "none",
+            auth_header_name=payload.auth_header_name or "Authorization",
+            auth_token=payload.auth_token or "",
+        )
+        db.add(project)
+        db.add(ServiceNode(id=f"{target_pid}_gateway", project_id=target_pid, label=project.name, kind="service"))
+        db.commit()
+    else:
+        if validated_base:
+            project.base_url = validated_base
+        if payload.auth_type is not None:
+            project.auth_type = payload.auth_type
+        if payload.auth_header_name is not None:
+            project.auth_header_name = payload.auth_header_name
+        if payload.auth_token is not None:
+            project.auth_token = payload.auth_token
+        db.commit()
 
     existing_pairs = {
         (t.method.upper(), t.path)
-        for t in db.query(TestCaseModel).filter_by(project_id=DEFAULT_PROJECT_ID).all()
+        for t in db.query(TestCaseModel).filter_by(project_id=target_pid).all()
     }
     imported = 0
     for path, ops in paths.items():
         if not isinstance(ops, dict):
             continue
-        resolved_path = path.replace("{order_id}", "ord-100")
+        resolved_path = path.replace("{order_id}", "ord-100") if project.is_lab_project else path
         if "{" in resolved_path:
             continue
         for method_raw, op_obj in ops.items():
@@ -244,39 +356,45 @@ def import_openapi(payload: OpenApiImportIn, db: Session = Depends(get_db)) -> d
                 continue
             if (method, resolved_path) in existing_pairs or (method, path) in existing_pairs:
                 continue
-            tid = f"oa_{method.lower()}_{resolved_path.strip('/').replace('/', '_') or 'root'}"
+            slug = resolved_path.strip("/").replace("/", "_") or "root"
+            tid = f"oa_{target_pid}_{method.lower()}_{slug}"[:128]
             if db.get(TestCaseModel, tid) is not None:
                 continue
             existing_pairs.add((method, resolved_path))
             risk = 0 if method == "GET" else 2
             comp = "gateway"
-            if "db" in resolved_path:
-                comp = "postgres"
-            elif "cache" in resolved_path:
-                comp = "redis"
-            elif "external" in resolved_path or "quote" in resolved_path:
-                comp = "partner_api"
-            elif "auth" in resolved_path:
-                comp = "auth"
-            elif method != "GET":
-                comp = "write_pipeline"
+            if project.is_lab_project:
+                if "db" in resolved_path:
+                    comp = "postgres"
+                elif "cache" in resolved_path:
+                    comp = "redis"
+                elif "external" in resolved_path or "quote" in resolved_path:
+                    comp = "partner_api"
+                elif "auth" in resolved_path:
+                    comp = "auth"
+                elif method != "GET":
+                    comp = "write_pipeline"
 
-            name = (op_obj or {}).get("summary") or f"{method} {resolved_path}"
-            req_id = f"req_{tid}"
+            op_dict = op_obj if isinstance(op_obj, dict) else {}
+            sample_body, resp_schema = extract_operation_schemas(spec, op_dict)
+            name = op_dict.get("summary") or f"{method} {resolved_path}"
+            req_id = f"req_{tid}"[:128]
             db.add(
                 ApiRequestModel(
                     id=req_id,
-                    project_id=DEFAULT_PROJECT_ID,
+                    project_id=target_pid,
                     name=name[:128],
                     method=method,
                     path=resolved_path,
                     target_component=comp,
+                    sample_body_json=json.dumps(sample_body) if sample_body is not None else "",
+                    response_schema_json=json.dumps(resp_schema) if resp_schema else "{}",
                 )
             )
             db.add(
                 TestCaseModel(
                     id=tid,
-                    project_id=DEFAULT_PROJECT_ID,
+                    project_id=target_pid,
                     request_id=req_id,
                     name=name[:128],
                     method=method,
@@ -288,7 +406,7 @@ def import_openapi(payload: OpenApiImportIn, db: Session = Depends(get_db)) -> d
             )
             imported += 1
     db.commit()
-    return {"imported_count": imported}
+    return {"project_id": target_pid, "imported_count": imported}
 
 
 @app.patch("/api/tests/{test_id}", dependencies=[Depends(verify_api_key)])
@@ -308,6 +426,10 @@ def update_test_labels(test_id: str, payload: TestLabelUpdateIn, db: Session = D
         test.target_component = payload.target_component
     if payload.enabled is not None:
         test.enabled = payload.enabled
+    if payload.sample_body_json is not None:
+        req_model = db.get(ApiRequestModel, test.request_id)
+        if req_model is not None:
+            req_model.sample_body_json = payload.sample_body_json
     db.commit()
     return {"status": "updated", "test_id": test_id, "cost_seconds": test.cost_seconds, "risk": test.risk}
 
@@ -316,7 +438,7 @@ def update_test_labels(test_id: str, payload: TestLabelUpdateIn, db: Session = D
 def ingest_telemetry(sample: TrafficSampleIn, db: Session = Depends(get_db)) -> dict[str, Any]:
     db.add(
         TelemetrySample(
-            project_id=DEFAULT_PROJECT_ID,
+            project_id=sample.project_id,
             method=sample.method.upper(),
             path=sample.path,
             component=sample.component,
@@ -328,16 +450,16 @@ def ingest_telemetry(sample: TrafficSampleIn, db: Session = Depends(get_db)) -> 
         )
     )
     db.commit()
-    return compute_telemetry_summary(db, DEFAULT_PROJECT_ID)
+    return compute_telemetry_summary(db, sample.project_id)
 
 
 @app.post("/api/telemetry/reset", dependencies=[Depends(verify_api_key)])
-def reset_telemetry_window(db: Session = Depends(get_db)) -> dict[str, Any]:
+def reset_telemetry_window(project_id: str = DEFAULT_PROJECT_ID, db: Session = Depends(get_db)) -> dict[str, Any]:
     """Advance the telemetry watermark so subsequent incident detection sees only fresh samples."""
-    project = db.get(Project, DEFAULT_PROJECT_ID)
+    project = db.get(Project, project_id)
     latest = (
         db.query(TelemetrySample)
-        .filter_by(project_id=DEFAULT_PROJECT_ID)
+        .filter_by(project_id=project_id)
         .order_by(TelemetrySample.id.desc())
         .first()
     )
@@ -345,24 +467,25 @@ def reset_telemetry_window(db: Session = Depends(get_db)) -> dict[str, Any]:
     if project:
         project.telemetry_watermark_id = watermark
         db.commit()
-    return {"status": "reset", "telemetry_watermark_id": watermark}
+    return {"status": "reset", "project_id": project_id, "telemetry_watermark_id": watermark}
 
 
 @app.post("/api/telemetry/simulate-traffic", dependencies=[Depends(verify_api_key)])
-def simulate_mixed_traffic(db: Session = Depends(get_db)) -> dict[str, Any]:
-    """Run a representative read+write traffic burst (including POST /orders) against target API."""
-    project = db.get(Project, DEFAULT_PROJECT_ID)
-    assert project is not None
+def simulate_mixed_traffic(project_id: str = DEFAULT_PROJECT_ID, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Run a representative read+write traffic burst against the project's own endpoints."""
+    project = db.get(Project, project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail=f"Project '{project_id}' not found")
     client = _get_target_client()
     try:
-        tests = db.query(TestCaseModel).filter_by(project_id=DEFAULT_PROJECT_ID, enabled=True).all()
-        traffic_paths = [("/catalog", "GET"), ("/orders", "GET"), ("/orders", "POST"), ("/health/external", "GET")]
-        by_key = {(t.path, t.method): t for t in tests}
+        tests = db.query(TestCaseModel).filter_by(project_id=project_id, enabled=True).all()
+        if project.is_lab_project:
+            traffic_paths = {("/catalog", "GET"), ("/orders", "GET"), ("/orders", "POST"), ("/health/external", "GET")}
+            selected = [t for t in tests if (t.path, t.method) in traffic_paths]
+        else:
+            selected = tests
         results = []
-        for path, method in traffic_paths:
-            t = by_key.get((path, method))
-            if t is None:
-                continue
+        for t in selected:
             outcome, cost, status_code, drift = execute_http_test(
                 db, t, project.base_url, client, source="traffic"
             )
@@ -377,32 +500,37 @@ def simulate_mixed_traffic(db: Session = Depends(get_db)) -> dict[str, Any]:
                     "schema_drift": drift,
                 }
             )
-        return {"traffic": results, "telemetry": compute_telemetry_summary(db, DEFAULT_PROJECT_ID)}
+        return {"project_id": project_id, "traffic": results, "telemetry": compute_telemetry_summary(db, project_id)}
     finally:
         if _custom_target_client is None:
             client.close()
 
 
 @app.post("/api/telemetry/probe", dependencies=[Depends(verify_api_key)])
-def probe_target_traffic(db: Session = Depends(get_db)) -> dict[str, Any]:
-    """Send safe read probes to collect fresh telemetry from target API."""
-    project = db.get(Project, DEFAULT_PROJECT_ID)
-    assert project is not None
+def probe_target_traffic(
+    project_id: str = DEFAULT_PROJECT_ID,
+    include_writes: bool = False,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Send safe read probes (or read+write if include_writes=True) for a specific project."""
+    project = db.get(Project, project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail=f"Project '{project_id}' not found")
     client = _get_target_client()
     try:
-        safe_tests = (
-            db.query(TestCaseModel)
-            .filter_by(project_id=DEFAULT_PROJECT_ID, enabled=True, risk=0)
-            .all()
-        )
+        query = db.query(TestCaseModel).filter_by(project_id=project_id, enabled=True)
+        if not include_writes:
+            query = query.filter_by(risk=0)
+        tests = query.all()
         results = []
-        for t in safe_tests:
+        for t in tests:
             outcome, cost, status_code, drift = execute_http_test(
                 db, t, project.base_url, client, source="probe"
             )
             results.append(
                 {
                     "test_id": t.id,
+                    "method": t.method,
                     "path": t.path,
                     "outcome": outcome,
                     "status_code": status_code,
@@ -410,25 +538,30 @@ def probe_target_traffic(db: Session = Depends(get_db)) -> dict[str, Any]:
                     "schema_drift": drift,
                 }
             )
-        summary = compute_telemetry_summary(db, DEFAULT_PROJECT_ID)
-        return {"probes": results, "telemetry": summary}
+        summary = compute_telemetry_summary(db, project_id)
+        return {"project_id": project_id, "probes": results, "telemetry": summary}
     finally:
         if _custom_target_client is None:
             client.close()
 
 
 @app.post("/api/incidents/detect", dependencies=[Depends(verify_api_key)])
-def detect_and_open_incident(payload: OpenIncidentIn | None = None, db: Session = Depends(get_db)) -> dict[str, Any]:
-    summary = compute_telemetry_summary(db, DEFAULT_PROJECT_ID)
+def detect_and_open_incident(
+    payload: OpenIncidentIn | None = None,
+    project_id: str | None = None,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    pid = project_id or (payload.project_id if payload else DEFAULT_PROJECT_ID)
+    summary = compute_telemetry_summary(db, pid)
     if not summary["anomalous"]:
-        return {"anomaly_detected": False, "telemetry": summary}
+        return {"anomaly_detected": False, "project_id": pid, "telemetry": summary}
     result = open_incident_from_telemetry(
         db=db,
         learning_state=learning_state,
-        project_id=DEFAULT_PROJECT_ID,
+        project_id=pid,
         title=payload.title if payload else None,
     )
-    return {"anomaly_detected": True, "telemetry": summary, **result}
+    return {"anomaly_detected": True, "project_id": pid, "telemetry": summary, **result}
 
 
 @app.get("/api/incidents/{incident_id}")
