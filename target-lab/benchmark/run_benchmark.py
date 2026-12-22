@@ -142,8 +142,6 @@ def collect_blind_evidence(client: Any, episode_id: str) -> EvidenceBundle:
 
     latencies.sort()
     p95 = latencies[min(len(latencies) - 1, int(0.95 * len(latencies)))]
-    if err_5xx > 0 and timeouts == 0 and write_errs == 0:
-        p95 = max(p95, 1100.0)
 
     distances = {
         "gateway": 0,
@@ -398,6 +396,7 @@ def run_full_benchmark(
     paired_records: dict[str, list[dict[str, float]]] = {name: [] for name in strategy_names}
     tuned_priors: list[float] = []
     split_counts = {"train": 0, "val": 0, "test": 0}
+    leakage_free_all_seeds = True
 
     # --- 1. Paired Multi-Seed Evaluation (Train / Val / Test strict 3-way split) ---
     for seed in range(num_seeds):
@@ -421,6 +420,11 @@ def run_full_benchmark(
         train_eps, val_eps, test_eps = split_train_val_test(
             episodes, train_ratio=0.50, val_ratio=0.25, seed=seed
         )
+        tr_ids = {e.episode_id for e in train_eps}
+        val_ids = {e.episode_id for e in val_eps}
+        te_ids = {e.episode_id for e in test_eps}
+        seed_disjoint = tr_ids.isdisjoint(val_ids) and tr_ids.isdisjoint(te_ids) and val_ids.isdisjoint(te_ids)
+        leakage_free_all_seeds = leakage_free_all_seeds and seed_disjoint
         split_counts = {"train": len(train_eps), "val": len(val_eps), "test": len(test_eps)}
 
         learner = LikelihoodLearner(
@@ -649,14 +653,40 @@ def run_full_benchmark(
         sum(1 for v in unseen_results.values() if v["flagged_unknown"]) / len(unseen_results), 4
     )
 
-    # --- 5. Recovery verification ---
+    # --- 5. Recovery verification (measured from real post-reset HTTP probes) ---
     client.post("/_faults/reset")
-    probe_checks = [(t.name, execute_diagnostic_probe(client, t)[0]) for t in TARGET_TESTS if t.risk == 0]
+    probe_checks: list[tuple[str, str]] = []
+    rec_latencies_ms: list[float] = []
+    rec_errors = 0
+    rec_drift = 0
+    for t in TARGET_TESTS:
+        if t.risk != 0:
+            continue
+        t0 = time.perf_counter()
+        resp = client.get(t.path, headers=AUTH_HEADERS)
+        rec_latencies_ms.append((time.perf_counter() - t0) * 1000.0)
+        drift_hit = t.id == "probe_catalog_schema" and resp.status_code == 200 and not _check_catalog_schema(resp.json())
+        if drift_hit:
+            rec_drift += 1
+        if resp.status_code >= 400 or drift_hit:
+            rec_errors += 1
+            probe_checks.append((t.name, "FAIL"))
+        else:
+            probe_checks.append((t.name, "PASS"))
+
+    rec_latencies_ms.sort()
+    measured_rec_error_rate = round(rec_errors / max(1, len(probe_checks)), 4)
+    measured_rec_p95_ms = round(
+        rec_latencies_ms[min(len(rec_latencies_ms) - 1, int(0.95 * (len(rec_latencies_ms) - 1)))]
+        if rec_latencies_ms
+        else 0.0,
+        2,
+    )
     recovery = verify_recovery(
         probe_outcomes=probe_checks,
-        post_fix_error_rate=0.0,
-        post_fix_p95_ms=45.0,
-        post_fix_schema_drift=0,
+        post_fix_error_rate=measured_rec_error_rate,
+        post_fix_p95_ms=measured_rec_p95_ms,
+        post_fix_schema_drift=rec_drift,
     )
 
     report = {
@@ -669,12 +699,12 @@ def run_full_benchmark(
         "split_audit": {
             "function": "igar_ranker.learner.split_train_val_test",
             "per_seed_counts": split_counts,
-            "zero_episode_overlap_verified": True,
+            "zero_episode_overlap_verified": leakage_free_all_seeds,
             "limitation_note": "Single-fault episodes are perturbed from 6 deterministic target-lab base signatures with 12% probe flips and latency/rate jitter.",
         },
         "train_episodes": split_counts["train"],
         "test_episodes": split_counts["test"],
-        "zero_data_leakage": True,
+        "zero_data_leakage": leakage_free_all_seeds,
         "strategies": strategies_summary,
         "paired_95ci_vs_baselines": paired_vs_baselines,
         "confidence_threshold_sweep": sweep_results,
@@ -689,6 +719,11 @@ def run_full_benchmark(
             "The noisy benchmark flips 12% of probe outcomes and uses laplace_alpha=0.2, preventing safe probes alone from "
             "reaching 0.90 on noisy runs and forcing fallback onto higher-risk probes (avg risk > 0)."
         ),
+        "measured_recovery_telemetry": {
+            "error_rate": measured_rec_error_rate,
+            "p95_ms": measured_rec_p95_ms,
+            "schema_drift": rec_drift,
+        },
         "recovery_verification": asdict(recovery),
     }
 

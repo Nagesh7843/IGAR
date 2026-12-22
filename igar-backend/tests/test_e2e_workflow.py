@@ -79,3 +79,30 @@ def test_openapi_import_and_benchmark_endpoint() -> None:
     data = bench.json()
     assert data["zero_data_leakage"] is True
     assert data["strategies"]["Evidence-Aware Adaptive"]["top1_accuracy"] >= 0.65
+
+
+def test_ssrf_and_api_key_guards(monkeypatch) -> None:
+    target_client = TestClient(target_app)
+    set_target_client(target_client)
+    igar_client = TestClient(igar_app)
+
+    spec = target_client.get("/openapi.json").json()
+    # SSRF: metadata IP and unallowlisted external URLs must be rejected
+    bad_meta = igar_client.post(
+        "/api/openapi/import",
+        json={"spec": spec, "base_url": "http://169.254.169.254/latest/meta-data"},
+    )
+    assert bad_meta.status_code == 400
+
+    bad_ext = igar_client.post(
+        "/api/openapi/import",
+        json={"spec": spec, "base_url": "https://example.com"},
+    )
+    assert bad_ext.status_code == 400
+
+    # API key guard when IGAR_API_KEY is configured
+    monkeypatch.setenv("IGAR_API_KEY", "secret-dev-key")
+    unauth = igar_client.post("/api/telemetry/reset")
+    assert unauth.status_code == 401
+    auth = igar_client.post("/api/telemetry/reset", headers={"X-IGAR-API-Key": "secret-dev-key"})
+    assert auth.status_code == 200

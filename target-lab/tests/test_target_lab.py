@@ -36,6 +36,7 @@ def test_all_six_faults_and_benchmark() -> None:
     report = run_full_benchmark(client=client, repeats_per_fault=8, num_seeds=3, probe_noise_rate=0.12)
 
     assert report["zero_data_leakage"] is True
+    assert report["measured_recovery_telemetry"]["error_rate"] == 0.0
     assert report["recovery_verification"]["status"] == "VERIFIED_RECOVERED"
     assert "paired_95ci_vs_baselines" in report
     assert "confidence_threshold_sweep" in report

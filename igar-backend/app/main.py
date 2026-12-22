@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -30,6 +30,7 @@ from .engine import (
     open_incident_from_telemetry,
     run_adaptive_diagnosis,
     seed_default_project,
+    validate_target_url,
     verify_incident_recovery,
 )
 from .models import (
@@ -76,13 +77,29 @@ app = FastAPI(
     description="Telemetry, Topology, Adaptive Diagnostic Selection, Pure-CPU Offline Learning & Recovery Verification",
 )
 
+allowed_origins = [
+    o.strip()
+    for o in os.getenv(
+        "CORS_ALLOWED_ORIGINS",
+        "http://localhost:1420,http://127.0.0.1:1420,tauri://localhost",
+    ).split(",")
+    if o.strip()
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=allowed_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PATCH"],
+    allow_headers=["Content-Type", "X-IGAR-API-Key"],
 )
+
+
+def verify_api_key(x_igar_api_key: str | None = Header(default=None)) -> None:
+    """Enforce X-IGAR-API-Key on mutating routes when IGAR_API_KEY is configured."""
+    expected = os.getenv("IGAR_API_KEY", "")
+    if expected and x_igar_api_key != expected:
+        raise HTTPException(status_code=401, detail="Invalid or missing X-IGAR-API-Key")
 
 
 class TrafficSampleIn(BaseModel):
@@ -196,14 +213,18 @@ def get_overview(db: Session = Depends(get_db)) -> dict[str, Any]:
     }
 
 
-@app.post("/api/openapi/import")
+@app.post("/api/openapi/import", dependencies=[Depends(verify_api_key)])
 def import_openapi(payload: OpenApiImportIn, db: Session = Depends(get_db)) -> dict[str, Any]:
     spec = payload.spec
     paths = spec.get("paths", {})
     if payload.base_url:
+        try:
+            validated = validate_target_url(payload.base_url)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         project = db.get(Project, DEFAULT_PROJECT_ID)
         if project:
-            project.base_url = payload.base_url
+            project.base_url = validated
             db.commit()
 
     existing_pairs = {
@@ -270,7 +291,7 @@ def import_openapi(payload: OpenApiImportIn, db: Session = Depends(get_db)) -> d
     return {"imported_count": imported}
 
 
-@app.patch("/api/tests/{test_id}")
+@app.patch("/api/tests/{test_id}", dependencies=[Depends(verify_api_key)])
 def update_test_labels(test_id: str, payload: TestLabelUpdateIn, db: Session = Depends(get_db)) -> dict[str, Any]:
     test = db.get(TestCaseModel, test_id)
     if test is None:
@@ -291,7 +312,7 @@ def update_test_labels(test_id: str, payload: TestLabelUpdateIn, db: Session = D
     return {"status": "updated", "test_id": test_id, "cost_seconds": test.cost_seconds, "risk": test.risk}
 
 
-@app.post("/api/telemetry")
+@app.post("/api/telemetry", dependencies=[Depends(verify_api_key)])
 def ingest_telemetry(sample: TrafficSampleIn, db: Session = Depends(get_db)) -> dict[str, Any]:
     db.add(
         TelemetrySample(
@@ -310,7 +331,7 @@ def ingest_telemetry(sample: TrafficSampleIn, db: Session = Depends(get_db)) -> 
     return compute_telemetry_summary(db, DEFAULT_PROJECT_ID)
 
 
-@app.post("/api/telemetry/reset")
+@app.post("/api/telemetry/reset", dependencies=[Depends(verify_api_key)])
 def reset_telemetry_window(db: Session = Depends(get_db)) -> dict[str, Any]:
     """Advance the telemetry watermark so subsequent incident detection sees only fresh samples."""
     project = db.get(Project, DEFAULT_PROJECT_ID)
@@ -327,7 +348,7 @@ def reset_telemetry_window(db: Session = Depends(get_db)) -> dict[str, Any]:
     return {"status": "reset", "telemetry_watermark_id": watermark}
 
 
-@app.post("/api/telemetry/simulate-traffic")
+@app.post("/api/telemetry/simulate-traffic", dependencies=[Depends(verify_api_key)])
 def simulate_mixed_traffic(db: Session = Depends(get_db)) -> dict[str, Any]:
     """Run a representative read+write traffic burst (including POST /orders) against target API."""
     project = db.get(Project, DEFAULT_PROJECT_ID)
@@ -362,7 +383,7 @@ def simulate_mixed_traffic(db: Session = Depends(get_db)) -> dict[str, Any]:
             client.close()
 
 
-@app.post("/api/telemetry/probe")
+@app.post("/api/telemetry/probe", dependencies=[Depends(verify_api_key)])
 def probe_target_traffic(db: Session = Depends(get_db)) -> dict[str, Any]:
     """Send safe read probes to collect fresh telemetry from target API."""
     project = db.get(Project, DEFAULT_PROJECT_ID)
@@ -396,7 +417,7 @@ def probe_target_traffic(db: Session = Depends(get_db)) -> dict[str, Any]:
             client.close()
 
 
-@app.post("/api/incidents/detect")
+@app.post("/api/incidents/detect", dependencies=[Depends(verify_api_key)])
 def detect_and_open_incident(payload: OpenIncidentIn | None = None, db: Session = Depends(get_db)) -> dict[str, Any]:
     summary = compute_telemetry_summary(db, DEFAULT_PROJECT_ID)
     if not summary["anomalous"]:
@@ -477,7 +498,7 @@ def get_incident_detail(incident_id: str, db: Session = Depends(get_db)) -> dict
     }
 
 
-@app.post("/api/incidents/{incident_id}/diagnose")
+@app.post("/api/incidents/{incident_id}/diagnose", dependencies=[Depends(verify_api_key)])
 def diagnose_incident(incident_id: str, payload: DiagnoseIn, db: Session = Depends(get_db)) -> dict[str, Any]:
     client = _get_target_client()
     try:
@@ -496,7 +517,7 @@ def diagnose_incident(incident_id: str, payload: DiagnoseIn, db: Session = Depen
             client.close()
 
 
-@app.post("/api/incidents/{incident_id}/learn")
+@app.post("/api/incidents/{incident_id}/learn", dependencies=[Depends(verify_api_key)])
 def learn_from_verified_incident(
     incident_id: str, payload: LearnIncidentIn, db: Session = Depends(get_db)
 ) -> dict[str, Any]:
@@ -521,7 +542,7 @@ def learn_from_verified_incident(
     return {"incident_id": incident_id, "confirmed_cause_id": payload.confirmed_cause_id, **stats}
 
 
-@app.post("/api/incidents/{incident_id}/verify-recovery")
+@app.post("/api/incidents/{incident_id}/verify-recovery", dependencies=[Depends(verify_api_key)])
 def verify_recovery_endpoint(incident_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
     client = _get_target_client()
     try:
@@ -533,7 +554,7 @@ def verify_recovery_endpoint(incident_id: str, db: Session = Depends(get_db)) ->
             client.close()
 
 
-@app.post("/api/benchmarks/run")
+@app.post("/api/benchmarks/run", dependencies=[Depends(verify_api_key)])
 def run_benchmark_endpoint(db: Session = Depends(get_db)) -> dict[str, Any]:
     from benchmark.run_benchmark import run_full_benchmark
 

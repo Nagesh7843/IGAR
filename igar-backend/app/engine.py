@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
+import os
 import sys
 import time
 import uuid
 from collections import deque
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 from sqlalchemy.orm import Session
@@ -50,7 +53,41 @@ from .models import (
 )
 
 DEFAULT_PROJECT_ID = "target-lab-default"
-AUTH_HEADERS = {"Authorization": "Bearer igar-valid-token"}
+LOCAL_LAB_HOSTS = {"127.0.0.1", "localhost", "target-lab"}
+
+
+def validate_target_url(base_url: str) -> str:
+    """Validate target base URL against SSRF rules and IGAR_ALLOWED_HOSTS allowlist."""
+    parsed = urlparse(base_url.strip())
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError(f"Invalid target URL scheme or host: {base_url}")
+
+    host = parsed.hostname.lower()
+    allowed_hosts_env = os.getenv("IGAR_ALLOWED_HOSTS", "127.0.0.1,localhost,target-lab")
+    allowed_hosts = {h.strip().lower() for h in allowed_hosts_env.split(",") if h.strip()}
+
+    # Block cloud metadata / link-local / multicast IPs explicitly
+    try:
+        ip = ipaddress.ip_address(host)
+        if ip.is_link_local or ip.is_multicast or (not ip.is_loopback and host not in allowed_hosts):
+            raise ValueError(f"Blocked non-allowlisted target IP: {host}")
+    except ValueError as exc:
+        if "Blocked non-allowlisted" in str(exc):
+            raise
+        if host not in allowed_hosts:
+            raise ValueError(f"Target host '{host}' is not in IGAR_ALLOWED_HOSTS ({sorted(allowed_hosts)})")
+    return base_url.rstrip("/")
+
+
+def get_target_auth_headers(base_url: str) -> dict[str, str]:
+    """Return target auth headers from TARGET_API_TOKEN; never send lab tokens to external hosts."""
+    token = os.getenv("TARGET_API_TOKEN", "")
+    if not token:
+        parsed = urlparse(base_url)
+        host = (parsed.hostname or "").lower()
+        if host in LOCAL_LAB_HOSTS:
+            token = os.getenv("IGAR_LOCAL_LAB_TOKEN", "igar-valid-token")
+    return {"Authorization": f"Bearer {token}"} if token else {}
 
 DEFAULT_CAUSES: list[RootCause] = [
     RootCause("DB_POOL_EXHAUSTION", "PostgreSQL Pool Exhaustion", "postgres"),
@@ -320,7 +357,8 @@ def execute_http_test(
     expected_fields: list[str] = json.loads(req_model.expected_fields_json) if req_model else []
     body_json = json.loads(req_model.sample_body_json) if (req_model and req_model.sample_body_json) else None
 
-    url = test.path if hasattr(http_client, "app") else f"{base_url.rstrip('/')}{test.path}"
+    url = test.path if hasattr(http_client, "app") else f"{validate_target_url(base_url)}{test.path}"
+    headers = get_target_auth_headers(base_url)
     t0 = time.perf_counter()
     status_code = 500
     is_timeout = False
@@ -328,11 +366,11 @@ def execute_http_test(
 
     try:
         if test.method == "GET":
-            resp = http_client.get(url, headers=AUTH_HEADERS)
+            resp = http_client.get(url, headers=headers)
         elif test.method in ("POST", "PUT", "PATCH"):
-            resp = http_client.request(test.method, url, headers=AUTH_HEADERS, json=body_json or {})
+            resp = http_client.request(test.method, url, headers=headers, json=body_json or {})
         else:
-            resp = http_client.request(test.method, url, headers=AUTH_HEADERS)
+            resp = http_client.request(test.method, url, headers=headers)
         status_code = int(resp.status_code)
         if status_code in (408, 504):
             is_timeout = True

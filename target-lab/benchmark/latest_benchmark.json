@@ -444,7 +444,7 @@
       "OPENAPI_SCHEMA_DRIFT": {
         "flagged_unknown": false,
         "predicted_cause": "WRITE_PATH_VALIDATION_BUG",
-        "confidence": 0.9365,
+        "confidence": 0.9364,
         "unknown_posterior": 0.0298,
         "tuned_unknown_prior": 0.03,
         "tests_executed": 4,
@@ -474,13 +474,18 @@
     }
   },
   "live_vs_benchmark_reconciliation": "Live target-lab HTTP runs execute with 0% probe noise and laplace_alpha=0.05, so safe read probes (plus write_error_rate evidence from simulate-traffic) exceed 0.90 confidence without executing POST /orders (risk=0). The noisy benchmark flips 12% of probe outcomes and uses laplace_alpha=0.2, preventing safe probes alone from reaching 0.90 on noisy runs and forcing fallback onto higher-risk probes (avg risk > 0).",
+  "measured_recovery_telemetry": {
+    "error_rate": 0.0,
+    "p95_ms": 3.48,
+    "schema_drift": 0
+  },
   "recovery_verification": {
     "status": "VERIFIED_RECOVERED",
     "all_probes_passed": true,
     "telemetry_healthy": true,
     "reasons": [
       "All 6 targeted verification probes passed.",
-      "Telemetry window healthy (error=0.0%, p95=45 ms, drift=0)."
+      "Telemetry window healthy (error=0.0%, p95=3 ms, drift=0)."
     ]
   }
 }
