@@ -178,6 +178,32 @@ export function IgarReliabilityCenter() {
           </Button>
           <Button
             size="sm"
+            variant="border"
+            disabled={busy != null}
+            onClick={() =>
+              runAction("traffic", async () => {
+                await igarApi.simulateTraffic(backendUrl);
+                setNotice("Simulated mixed read+write API traffic.");
+              })
+            }
+          >
+            Simulate Traffic
+          </Button>
+          <Button
+            size="sm"
+            variant="border"
+            disabled={busy != null}
+            onClick={() =>
+              runAction("reset-telemetry", async () => {
+                await igarApi.resetTelemetry(backendUrl);
+                setNotice("Cleared telemetry window watermark.");
+              })
+            }
+          >
+            Reset Window
+          </Button>
+          <Button
+            size="sm"
             color="primary"
             disabled={busy != null}
             onClick={() =>

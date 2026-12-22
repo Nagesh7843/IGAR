@@ -374,9 +374,11 @@ def execute_http_test(
 
 def compute_telemetry_summary(db: Session, project_id: str, limit: int = 30) -> dict[str, Any]:
     """Summarize recent telemetry (p50, p95, p99, 4xx, 5xx, timeouts, schema drift)."""
+    project = db.get(Project, project_id)
+    watermark = project.telemetry_watermark_id if project else 0
     samples = (
         db.query(TelemetrySample)
-        .filter_by(project_id=project_id)
+        .filter(TelemetrySample.project_id == project_id, TelemetrySample.id > watermark)
         .order_by(TelemetrySample.id.desc())
         .limit(limit)
         .all()
@@ -438,9 +440,11 @@ def compute_telemetry_summary(db: Session, project_id: str, limit: int = 30) -> 
 
 def build_evidence_bundle(db: Session, project_id: str, incident_id: str, window_size: int = 20) -> EvidenceBundle:
     summary = compute_telemetry_summary(db, project_id, limit=window_size)
+    project = db.get(Project, project_id)
+    watermark = project.telemetry_watermark_id if project else 0
     samples = (
         db.query(TelemetrySample)
-        .filter_by(project_id=project_id)
+        .filter(TelemetrySample.project_id == project_id, TelemetrySample.id > watermark)
         .order_by(TelemetrySample.id.desc())
         .limit(window_size)
         .all()
@@ -788,6 +792,14 @@ def verify_incident_recovery(
     if verdict.status == "VERIFIED_RECOVERED":
         for node in db.query(ServiceNode).filter_by(project_id=incident.project_id).all():
             node.status = "HEALTHY"
+        latest_any = (
+            db.query(TelemetrySample)
+            .filter_by(project_id=incident.project_id)
+            .order_by(TelemetrySample.id.desc())
+            .first()
+        )
+        if latest_any is not None:
+            project.telemetry_watermark_id = latest_any.id
     db.commit()
 
     return {

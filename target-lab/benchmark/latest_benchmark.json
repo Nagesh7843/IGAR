@@ -1,39 +1,258 @@
 {
-  "train_episodes": 12,
-  "test_episodes": 6,
+  "benchmark_config": {
+    "num_seeds": 20,
+    "repeats_per_fault": 5,
+    "probe_noise_rate": 0.12
+  },
+  "train_episodes": 18,
+  "test_episodes": 12,
   "zero_data_leakage": true,
   "strategies": {
     "Fixed": {
-      "episodes_evaluated": 6,
-      "top1_accuracy": 1.0,
-      "avg_tests_executed": 3.833,
-      "avg_cost_seconds": 3.617,
+      "episodes_evaluated": 240,
+      "top1_accuracy": 0.771,
+      "avg_tests_executed": 6.367,
+      "avg_cost_seconds": 4.786,
       "avg_risk_incurred": 2.0,
-      "total_risk_incurred": 12
+      "total_risk_incurred": 24
     },
     "Random": {
-      "episodes_evaluated": 6,
-      "top1_accuracy": 1.0,
-      "avg_tests_executed": 3.0,
-      "avg_cost_seconds": 1.883,
-      "avg_risk_incurred": 1.0,
-      "total_risk_incurred": 6
+      "episodes_evaluated": 240,
+      "top1_accuracy": 0.779,
+      "avg_tests_executed": 6.312,
+      "avg_cost_seconds": 4.515,
+      "avg_risk_incurred": 1.758,
+      "total_risk_incurred": 21.1
     },
     "Rule-Based": {
-      "episodes_evaluated": 6,
-      "top1_accuracy": 1.0,
-      "avg_tests_executed": 2.167,
-      "avg_cost_seconds": 1.9,
-      "avg_risk_incurred": 0.667,
-      "total_risk_incurred": 4
+      "episodes_evaluated": 240,
+      "top1_accuracy": 0.829,
+      "avg_tests_executed": 5.817,
+      "avg_cost_seconds": 4.387,
+      "avg_risk_incurred": 1.933,
+      "total_risk_incurred": 23.2
     },
     "Evidence-Aware Adaptive": {
-      "episodes_evaluated": 6,
-      "top1_accuracy": 1.0,
-      "avg_tests_executed": 2.833,
-      "avg_cost_seconds": 1.233,
-      "avg_risk_incurred": 0.0,
-      "total_risk_incurred": 0
+      "episodes_evaluated": 240,
+      "top1_accuracy": 0.804,
+      "avg_tests_executed": 5.508,
+      "avg_cost_seconds": 3.625,
+      "avg_risk_incurred": 1.192,
+      "total_risk_incurred": 14.3
+    }
+  },
+  "noisy_multiseed": {
+    "Fixed": {
+      "top1_accuracy": {
+        "mean": 0.771,
+        "std": 0.093
+      },
+      "avg_tests_executed": {
+        "mean": 6.367,
+        "std": 0.364
+      },
+      "avg_cost_seconds": {
+        "mean": 4.786,
+        "std": 0.153
+      },
+      "total_risk_per_seed": {
+        "mean": 24,
+        "std": 0.0
+      }
+    },
+    "Random": {
+      "top1_accuracy": {
+        "mean": 0.779,
+        "std": 0.095
+      },
+      "avg_tests_executed": {
+        "mean": 6.312,
+        "std": 0.325
+      },
+      "avg_cost_seconds": {
+        "mean": 4.515,
+        "std": 0.289
+      },
+      "total_risk_per_seed": {
+        "mean": 21.1,
+        "std": 1.997
+      }
+    },
+    "Rule-Based": {
+      "top1_accuracy": {
+        "mean": 0.829,
+        "std": 0.106
+      },
+      "avg_tests_executed": {
+        "mean": 5.817,
+        "std": 0.491
+      },
+      "avg_cost_seconds": {
+        "mean": 4.387,
+        "std": 0.346
+      },
+      "total_risk_per_seed": {
+        "mean": 23.2,
+        "std": 1.196
+      }
+    },
+    "Evidence-Aware Adaptive": {
+      "top1_accuracy": {
+        "mean": 0.804,
+        "std": 0.136
+      },
+      "avg_tests_executed": {
+        "mean": 5.508,
+        "std": 0.75
+      },
+      "avg_cost_seconds": {
+        "mean": 3.625,
+        "std": 0.653
+      },
+      "total_risk_per_seed": {
+        "mean": 14.3,
+        "std": 4.824
+      }
+    }
+  },
+  "combined_faults": {
+    "Fixed": {
+      "top1_any_active_fault": {
+        "mean": 0.867,
+        "std": 0.168
+      },
+      "top2_both_faults_recall": {
+        "mean": 0.717,
+        "std": 0.154
+      },
+      "avg_tests_executed": {
+        "mean": 6.017,
+        "std": 0.791
+      },
+      "avg_cost_seconds": {
+        "mean": 4.433,
+        "std": 0.298
+      },
+      "total_risk_per_seed": {
+        "mean": 6.0,
+        "std": 0.0
+      }
+    },
+    "Random": {
+      "top1_any_active_fault": {
+        "mean": 0.883,
+        "std": 0.224
+      },
+      "top2_both_faults_recall": {
+        "mean": 0.708,
+        "std": 0.186
+      },
+      "avg_tests_executed": {
+        "mean": 6.333,
+        "std": 0.733
+      },
+      "avg_cost_seconds": {
+        "mean": 4.397,
+        "std": 0.447
+      },
+      "total_risk_per_seed": {
+        "mean": 5.6,
+        "std": 0.821
+      }
+    },
+    "Rule-Based": {
+      "top1_any_active_fault": {
+        "mean": 0.883,
+        "std": 0.196
+      },
+      "top2_both_faults_recall": {
+        "mean": 0.725,
+        "std": 0.112
+      },
+      "avg_tests_executed": {
+        "mean": 5.767,
+        "std": 0.702
+      },
+      "avg_cost_seconds": {
+        "mean": 4.302,
+        "std": 0.285
+      },
+      "total_risk_per_seed": {
+        "mean": 6.0,
+        "std": 0.0
+      }
+    },
+    "Evidence-Aware Adaptive": {
+      "top1_any_active_fault": {
+        "mean": 0.817,
+        "std": 0.202
+      },
+      "top2_both_faults_recall": {
+        "mean": 0.683,
+        "std": 0.131
+      },
+      "avg_tests_executed": {
+        "mean": 5.4,
+        "std": 1.018
+      },
+      "avg_cost_seconds": {
+        "mean": 3.423,
+        "std": 0.847
+      },
+      "total_risk_per_seed": {
+        "mean": 3.6,
+        "std": 1.667
+      }
+    }
+  },
+  "unseen_fault_leave_one_out": {
+    "DB_POOL_EXHAUSTION": {
+      "exact_unseen_id_match": false,
+      "closest_known_cause_predicted": "WRITE_PATH_VALIDATION_BUG",
+      "final_confidence_on_known": 0.9726,
+      "tests_executed": 5,
+      "cost_seconds": 3.16,
+      "risk_incurred": 2
+    },
+    "AUTH_TOKEN_REGRESSION": {
+      "exact_unseen_id_match": false,
+      "closest_known_cause_predicted": "WRITE_PATH_VALIDATION_BUG",
+      "final_confidence_on_known": 0.7588,
+      "tests_executed": 7,
+      "cost_seconds": 5.095,
+      "risk_incurred": 2
+    },
+    "EXTERNAL_API_TIMEOUT": {
+      "exact_unseen_id_match": false,
+      "closest_known_cause_predicted": "WRITE_PATH_VALIDATION_BUG",
+      "final_confidence_on_known": 0.9013,
+      "tests_executed": 4,
+      "cost_seconds": 1.53,
+      "risk_incurred": 0
+    },
+    "OPENAPI_SCHEMA_DRIFT": {
+      "exact_unseen_id_match": false,
+      "closest_known_cause_predicted": "CACHE_OUTAGE_RATE_LIMIT",
+      "final_confidence_on_known": 0.696,
+      "tests_executed": 7,
+      "cost_seconds": 4.703,
+      "risk_incurred": 2
+    },
+    "CACHE_OUTAGE_RATE_LIMIT": {
+      "exact_unseen_id_match": false,
+      "closest_known_cause_predicted": "OPENAPI_SCHEMA_DRIFT",
+      "final_confidence_on_known": 0.9186,
+      "tests_executed": 3,
+      "cost_seconds": 1.209,
+      "risk_incurred": 0
+    },
+    "WRITE_PATH_VALIDATION_BUG": {
+      "exact_unseen_id_match": false,
+      "closest_known_cause_predicted": "OPENAPI_SCHEMA_DRIFT",
+      "final_confidence_on_known": 0.496,
+      "tests_executed": 7,
+      "cost_seconds": 5.075,
+      "risk_incurred": 2
     }
   },
   "recovery_verification": {
@@ -41,7 +260,7 @@
     "all_probes_passed": true,
     "telemetry_healthy": true,
     "reasons": [
-      "All 5 targeted verification probes passed.",
+      "All 6 targeted verification probes passed.",
       "Telemetry window healthy (error=0.0%, p95=45 ms, drift=0)."
     ]
   }

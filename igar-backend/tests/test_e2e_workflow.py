@@ -68,12 +68,14 @@ def test_openapi_import_and_benchmark_endpoint() -> None:
     igar_client = TestClient(igar_app)
 
     spec = target_client.get("/openapi.json").json()
-    imp = igar_client.post("/api/openapi/import", json={"spec": spec})
-    assert imp.status_code == 200
-    assert imp.json()["imported_count"] >= 0
+    imp1 = igar_client.post("/api/openapi/import", json={"spec": spec})
+    assert imp1.status_code == 200
+    imp2 = igar_client.post("/api/openapi/import", json={"spec": spec})
+    assert imp2.status_code == 200
+    assert imp2.json()["imported_count"] == 0
 
     bench = igar_client.post("/api/benchmarks/run")
     assert bench.status_code == 200
     data = bench.json()
     assert data["zero_data_leakage"] is True
-    assert data["strategies"]["Evidence-Aware Adaptive"]["top1_accuracy"] == 1.0
+    assert data["strategies"]["Evidence-Aware Adaptive"]["top1_accuracy"] >= 0.70

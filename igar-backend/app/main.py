@@ -206,31 +206,41 @@ def import_openapi(payload: OpenApiImportIn, db: Session = Depends(get_db)) -> d
             project.base_url = payload.base_url
             db.commit()
 
+    existing_pairs = {
+        (t.method.upper(), t.path)
+        for t in db.query(TestCaseModel).filter_by(project_id=DEFAULT_PROJECT_ID).all()
+    }
     imported = 0
     for path, ops in paths.items():
         if not isinstance(ops, dict):
+            continue
+        resolved_path = path.replace("{order_id}", "ord-100")
+        if "{" in resolved_path:
             continue
         for method_raw, op_obj in ops.items():
             method = method_raw.upper()
             if method not in ("GET", "POST", "PUT", "PATCH", "DELETE"):
                 continue
-            tid = f"oa_{method.lower()}_{path.strip('/').replace('/', '_').replace('{', '').replace('}', '') or 'root'}"
+            if (method, resolved_path) in existing_pairs or (method, path) in existing_pairs:
+                continue
+            tid = f"oa_{method.lower()}_{resolved_path.strip('/').replace('/', '_') or 'root'}"
             if db.get(TestCaseModel, tid) is not None:
                 continue
+            existing_pairs.add((method, resolved_path))
             risk = 0 if method == "GET" else 2
             comp = "gateway"
-            if "db" in path:
+            if "db" in resolved_path:
                 comp = "postgres"
-            elif "cache" in path:
+            elif "cache" in resolved_path:
                 comp = "redis"
-            elif "external" in path or "quote" in path:
+            elif "external" in resolved_path or "quote" in resolved_path:
                 comp = "partner_api"
-            elif "auth" in path:
+            elif "auth" in resolved_path:
                 comp = "auth"
             elif method != "GET":
                 comp = "write_pipeline"
 
-            name = (op_obj or {}).get("summary") or f"{method} {path}"
+            name = (op_obj or {}).get("summary") or f"{method} {resolved_path}"
             req_id = f"req_{tid}"
             db.add(
                 ApiRequestModel(
@@ -238,7 +248,7 @@ def import_openapi(payload: OpenApiImportIn, db: Session = Depends(get_db)) -> d
                     project_id=DEFAULT_PROJECT_ID,
                     name=name[:128],
                     method=method,
-                    path=path,
+                    path=resolved_path,
                     target_component=comp,
                 )
             )
@@ -249,7 +259,7 @@ def import_openapi(payload: OpenApiImportIn, db: Session = Depends(get_db)) -> d
                     request_id=req_id,
                     name=name[:128],
                     method=method,
-                    path=path,
+                    path=resolved_path,
                     target_component=comp,
                     cost_seconds=0.5,
                     risk=risk,
@@ -298,6 +308,58 @@ def ingest_telemetry(sample: TrafficSampleIn, db: Session = Depends(get_db)) -> 
     )
     db.commit()
     return compute_telemetry_summary(db, DEFAULT_PROJECT_ID)
+
+
+@app.post("/api/telemetry/reset")
+def reset_telemetry_window(db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Advance the telemetry watermark so subsequent incident detection sees only fresh samples."""
+    project = db.get(Project, DEFAULT_PROJECT_ID)
+    latest = (
+        db.query(TelemetrySample)
+        .filter_by(project_id=DEFAULT_PROJECT_ID)
+        .order_by(TelemetrySample.id.desc())
+        .first()
+    )
+    watermark = latest.id if latest else 0
+    if project:
+        project.telemetry_watermark_id = watermark
+        db.commit()
+    return {"status": "reset", "telemetry_watermark_id": watermark}
+
+
+@app.post("/api/telemetry/simulate-traffic")
+def simulate_mixed_traffic(db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Run a representative read+write traffic burst (including POST /orders) against target API."""
+    project = db.get(Project, DEFAULT_PROJECT_ID)
+    assert project is not None
+    client = _get_target_client()
+    try:
+        tests = db.query(TestCaseModel).filter_by(project_id=DEFAULT_PROJECT_ID, enabled=True).all()
+        traffic_paths = [("/catalog", "GET"), ("/orders", "GET"), ("/orders", "POST"), ("/health/external", "GET")]
+        by_key = {(t.path, t.method): t for t in tests}
+        results = []
+        for path, method in traffic_paths:
+            t = by_key.get((path, method))
+            if t is None:
+                continue
+            outcome, cost, status_code, drift = execute_http_test(
+                db, t, project.base_url, client, source="traffic"
+            )
+            results.append(
+                {
+                    "test_id": t.id,
+                    "method": t.method,
+                    "path": t.path,
+                    "outcome": outcome,
+                    "status_code": status_code,
+                    "cost_seconds": cost,
+                    "schema_drift": drift,
+                }
+            )
+        return {"traffic": results, "telemetry": compute_telemetry_summary(db, DEFAULT_PROJECT_ID)}
+    finally:
+        if _custom_target_client is None:
+            client.close()
 
 
 @app.post("/api/telemetry/probe")

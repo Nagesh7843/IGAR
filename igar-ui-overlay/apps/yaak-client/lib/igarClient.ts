@@ -144,6 +144,14 @@ export const igarApi = {
     requestJson<{ telemetry: IgarTelemetrySummary }>(baseUrl, "/api/telemetry/probe", {
       method: "POST",
     }),
+  simulateTraffic: (baseUrl: string) =>
+    requestJson<{ telemetry: IgarTelemetrySummary }>(
+      baseUrl,
+      "/api/telemetry/simulate-traffic",
+      { method: "POST" },
+    ),
+  resetTelemetry: (baseUrl: string) =>
+    requestJson<{ status: string }>(baseUrl, "/api/telemetry/reset", { method: "POST" }),
   detectIncident: (baseUrl: string, title?: string) =>
     requestJson<{ anomaly_detected: boolean; incident_id?: string }>(
       baseUrl,

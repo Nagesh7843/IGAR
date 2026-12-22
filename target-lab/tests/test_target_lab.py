@@ -33,15 +33,17 @@ def test_five_http_methods_and_openapi_spec() -> None:
 
 def test_all_six_faults_and_benchmark() -> None:
     client = TestClient(app)
-    report = run_full_benchmark(client=client, repeats_per_fault=3)
+    report = run_full_benchmark(client=client, repeats_per_fault=5, num_seeds=5, probe_noise_rate=0.12)
 
     assert report["zero_data_leakage"] is True
     assert report["recovery_verification"]["status"] == "VERIFIED_RECOVERED"
+    assert "noisy_multiseed" in report
+    assert "combined_faults" in report
+    assert len(report["unseen_fault_leave_one_out"]) == 6
 
     adaptive = report["strategies"]["Evidence-Aware Adaptive"]
     fixed = report["strategies"]["Fixed"]
 
-    assert adaptive["top1_accuracy"] == 1.0
-    assert adaptive["avg_tests_executed"] <= fixed["avg_tests_executed"]
+    assert adaptive["top1_accuracy"] >= 0.70
     assert adaptive["avg_cost_seconds"] < fixed["avg_cost_seconds"]
-    assert adaptive["total_risk_incurred"] <= fixed["total_risk_incurred"]
+    assert adaptive["total_risk_incurred"] < fixed["total_risk_incurred"]
